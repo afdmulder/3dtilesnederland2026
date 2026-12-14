@@ -1,0 +1,8 @@
+{
+  "user_id": 2,
+  "name": "Demo Customer",
+  "active": true,
+  "allowed_origins": ["https://sandcastle.cesium.com"],
+  "allowed_datasets": ["ommoord"],
+  "expires_at": null
+}
