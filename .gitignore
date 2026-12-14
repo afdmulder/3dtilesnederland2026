@@ -1,6 +1,21 @@
+# Environment files and secrets
 .env
 .env.*
 !.env.example
+
+# Dependencies
 node_modules/
+vendor/
+
+# Cloudflare
 .wrangler/
+
+# Build output
+dist/
+
+# Application logs
+logs/
+*.log
+
+# macOS
 .DS_Store
