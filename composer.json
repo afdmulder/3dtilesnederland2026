@@ -1,0 +1,24 @@
+{
+    "name": "afdmulder/3dtilesnederland",
+    "description": "3DTilesNederland - 3D geospatial data platform",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.3",
+        "ext-pdo": "*",
+        "ext-pdo_mysql": "*",
+        "ext-json": "*",
+        "ext-openssl": "*",
+        "ext-curl": "*",
+        "ext-mbstring": "*",
+        "ext-session": "*",
+        "google/apiclient": "^2.19",
+        "phpmailer/phpmailer": "^7.1"
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true,
+        "preferred-install": "dist",
+        "allow-plugins": false
+    }
+}

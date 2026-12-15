@@ -1,0 +1,71 @@
+<?php
+
+declare(strict_types=1);
+
+
+/************************************************************************
+ *
+ * 3DTilesNederland Local Development Router
+ *
+ ************************************************************************/
+
+require_once __DIR__ . '/../lib/ApiResponse.php';
+
+
+if (PHP_SAPI !== 'cli-server') {
+
+    ApiResponse::error(
+        'FORBIDDEN',
+        'Development server only.',
+        403
+    );
+}
+
+
+//--------------------------------------------------
+// Resolve request path
+//--------------------------------------------------
+
+$path = parse_url(
+    $_SERVER['REQUEST_URI'] ?? '/',
+    PHP_URL_PATH
+);
+
+
+//--------------------------------------------------
+// Allowed development endpoints
+//--------------------------------------------------
+
+$routes = [
+
+    '/api/account/csrf.php' =>
+        __DIR__ . '/../api/account/csrf.php',
+
+    '/api/account/register.php' =>
+        __DIR__ . '/../api/account/register.php'
+
+];
+
+
+//--------------------------------------------------
+// Reject unknown routes
+//--------------------------------------------------
+
+if (
+    !is_string($path) ||
+    !isset($routes[$path])
+) {
+
+    ApiResponse::error(
+        'NOT_FOUND',
+        'Endpoint not found.',
+        404
+    );
+}
+
+
+//--------------------------------------------------
+// Execute endpoint
+//--------------------------------------------------
+
+require $routes[$path];
