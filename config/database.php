@@ -157,6 +157,16 @@ function database_pdo(): PDO {
 
     $sslCa = getenv('DB_SSL_CA') ?: '';
 
+    if (
+        !in_array($host, ['localhost', '127.0.0.1'], true)
+        && $sslCa === ''
+    ) {
+
+        throw new RuntimeException(
+            'TLS is required for remote database connections.'
+        );
+    }
+
     if ($sslCa !== '') {
 
         if (
@@ -221,6 +231,62 @@ function database_pdo(): PDO {
                 'Database TLS connection is not active.'
             );
         }
+    }
+
+
+    //--------------------------------------------------
+    // Enforce UTC for all database sessions
+    //--------------------------------------------------
+
+    $connection->exec(
+        "SET SESSION time_zone = '+00:00'"
+    );
+
+
+    //--------------------------------------------------
+    // Validate SQL mode compatibility
+    //--------------------------------------------------
+
+    $sqlMode = (string) $connection
+        ->query("SELECT @@SESSION.sql_mode")
+        ->fetchColumn();
+
+    $sqlModes = array_map(
+        'trim',
+        explode(',', strtoupper($sqlMode))
+    );
+
+    foreach (
+        ['ANSI_QUOTES', 'NO_BACKSLASH_ESCAPES']
+        as $unsupportedMode
+    ) {
+
+        if (in_array($unsupportedMode, $sqlModes, true)) {
+
+            throw new RuntimeException(
+                'Unsupported SQL mode: ' . $unsupportedMode
+            );
+        }
+    }
+
+
+    //--------------------------------------------------
+    // Ensure strict SQL mode
+    //--------------------------------------------------
+
+    if (
+        !in_array('STRICT_TRANS_TABLES', $sqlModes, true)
+        && !in_array('STRICT_ALL_TABLES', $sqlModes, true)
+    ) {
+
+        $sqlModes[] = 'STRICT_TRANS_TABLES';
+
+        $connection->exec(
+            "SET SESSION sql_mode = "
+            . $connection->quote(
+                implode(',', array_filter($sqlModes))
+            )
+        );
     }
 
 
