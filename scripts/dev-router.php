@@ -42,10 +42,12 @@ $routes = [
         __DIR__ . '/../api/account/csrf.php',
 
     '/api/account/register.php' =>
-        __DIR__ . '/../api/account/register.php'
+        __DIR__ . '/../api/account/register.php',
+
+    '/api/account/verify-email.php' =>
+        __DIR__ . '/../api/account/verify-email.php'
 
 ];
-
 
 //--------------------------------------------------
 // Reject unknown routes
