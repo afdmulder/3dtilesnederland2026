@@ -32,4 +32,31 @@ final class AuthSession
         $_SESSION['auth']['last_seen_at']=$now;
         return $u;
     }
+    //--------------------------------------------------
+    // Destroy the current session and expire its cookie
+    //--------------------------------------------------
+
+    public static function destroy(): void
+    {
+        start_app_session();
+        $params = session_get_cookie_params();
+        $name = session_name();
+        $_SESSION = [];
+
+        if (!session_destroy()) {
+            throw new RuntimeException('Session destruction failed.');
+        }
+
+        if (!setcookie($name, '', [
+            'expires' => time() - 3600,
+            'path' => $params['path'],
+            'domain' => $params['domain'],
+            'secure' => $params['secure'],
+            'httponly' => $params['httponly'],
+            'samesite' => $params['samesite'],
+        ])) {
+            throw new RuntimeException('Session cookie expiration failed.');
+        }
+        unset($_COOKIE[$name]);
+    }
 }

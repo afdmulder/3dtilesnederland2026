@@ -51,7 +51,10 @@ $routes = [
         __DIR__ . '/../api/account/resend-verification.php',
 
     '/api/account/login.php' =>
-        __DIR__ . '/../api/account/login.php'
+        __DIR__ . '/../api/account/login.php',
+
+    '/api/account/logout.php' =>
+        __DIR__ . '/../api/account/logout.php'
 
 ];
 
