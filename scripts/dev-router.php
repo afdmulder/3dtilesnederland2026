@@ -62,6 +62,10 @@ $routes = [
     '/api/account/forgot-password.php' =>
         __DIR__ . '/../api/account/forgot-password.php',
 
+    '/api/account/google-login.php' => __DIR__ . '/../api/account/google-login.php',
+    '/api/account/google-callback.php' => __DIR__ . '/../api/account/google-callback.php',
+    '/api/account/google-link.php' => __DIR__ . '/../api/account/google-link.php',
+
     '/api/account/reset-password.php' =>
         __DIR__ . '/../api/account/reset-password.php'
 
