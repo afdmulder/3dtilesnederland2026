@@ -57,7 +57,13 @@ $routes = [
         __DIR__ . '/../api/account/logout.php',
 
     '/api/account/me.php' =>
-        __DIR__ . '/../api/account/me.php'
+        __DIR__ . '/../api/account/me.php',
+
+    '/api/account/forgot-password.php' =>
+        __DIR__ . '/../api/account/forgot-password.php',
+
+    '/api/account/reset-password.php' =>
+        __DIR__ . '/../api/account/reset-password.php'
 
 ];
 
