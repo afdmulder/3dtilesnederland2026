@@ -15,7 +15,7 @@ final class EmailVerificationService
         if (!preg_match('/^[a-f0-9]{64}$/D', $token)) {
             return false;
         }
-        $s = $pdo->prepare("SELECT id,user_id FROM auth_tokens WHERE token_hash=? AND token_type='email_verification' AND used_at IS NULL AND expires_at>UTC_TIMESTAMP() FOR UPDATE");
+        $s = $pdo->prepare("SELECT id,user_id FROM auth_tokens WHERE token_hash=? AND token_type='email_verification' AND used_at IS NULL AND expires_at>UTC_TIMESTAMP()");
         $s->execute([hash('sha256', $token)]);
         $t = $s->fetch();
         if (!$t) return false;
