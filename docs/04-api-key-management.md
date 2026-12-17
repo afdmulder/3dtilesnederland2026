@@ -1,7 +1,7 @@
 # 3DTilesNederland — fase 4: API-keymanagement
 
 **Datum:** 17 december 2026  
-**Status:** ontwerp vastgesteld; implementatie en acceptatie open.  
+**Status:** implementatie in uitvoering; stappen 63–65 technisch afgerond in LOCAL. Formele acceptatie open.
 **Uitgangspunt:** fase 3 geaccepteerd voor LOCAL, commit `fbd56fb`. Productieacceptatie is nog niet uitgevoerd.
 
 ## 1. Doel en scope
@@ -138,9 +138,9 @@ Exacte interfaces en endpointnamen worden per implementatiestap bepaald. AuditLo
 
 | Stap | Werkzaamheden | Status |
 |---|---|---|
-| 63 | Inventarisatie en technische aanpak | Ontwerp vastgelegd; commit nog te bevestigen |
-| 64 | API-keygeneratie en veilige opslag | Open |
-| 65 | Account- en abonnementsautorisatie | Open |
+| 63 | Inventarisatie en technische aanpak | Afgerond (`b31edd4`) |
+| 64 | API-keygeneratie en veilige opslag | Generator afgerond (`74f712a`); persistente opslag volgt in stap 66 |
+| 65 | Account- en abonnementsautorisatie | Technisch afgerond in LOCAL |
 | 66 | API-keyservice en beheerendpoints | Open |
 | 67 | Origin- en datasetrechten | Open |
 | 68 | Cloudflare KV-integratie | Open |
@@ -229,3 +229,237 @@ De uniciteitstest is geen zelfstandig bewijs van cryptografische willekeur. Hier
 Persistente opslag, eenmalige uitlevering aan de klant, accountautorisatie en Cloudflare KV-synchronisatie worden in volgende implementatiestappen gerealiseerd en getest.
 
 Geen wijzigingen aan MariaDB, Cloudflare of productieomgevingen uitgevoerd.
+
+
+---
+
+## Implementatieverslag stap 65 — Account- en abonnementsautorisatie
+
+**Datum:** 17 december 2026
+
+**Status:** implementatie, regressietests, geïntegreerde tests en concurrencytests succesvol afgerond in LOCAL.
+
+### Gerealiseerde componenten
+
+| Bestand | Verantwoordelijkheid |
+|---|---|
+| lib/AccountAuthorization.php | Accountlidmaatschap, rollen en sessieversie |
+| lib/SubscriptionService.php | Abonnementsautorisatie, limieten en datasetrechten |
+| scripts/test-account-authorization.php | Zelfstandige accountautorisatietests |
+| scripts/test-subscription-service.php | Zelfstandige abonnementsautorisatietests |
+| scripts/test-integrated-authorization.php | Geïntegreerde autorisatietests |
+| scripts/test-authorization-concurrency.php | Gelijktijdige autorisatietransacties |
+
+### Accountautorisatie
+
+AccountAuthorization biedt de volgende publieke methoden:
+
+- requireMember()
+- requireOwner()
+
+Autorisatie vereist:
+
+- Een bestaande, actieve gebruiker.
+- Een geverifieerd e-mailadres.
+- Een geldige sessieversie indien deze wordt meegegeven.
+- Een bestaand, actief account.
+- Een geldig accountlidmaatschap.
+- De owner-rol voor beheerhandelingen.
+
+Owners, editors en viewers kunnen accountmetadata raadplegen.
+Uitsluitend owners mogen API-keys beheren.
+
+Toegang tot accounts waarvan de gebruiker geen lid is, wordt geweigerd.
+
+Toekomstige beheerendpoints moeten de sessieversie uit AuthSession gebruiken en mogen deze niet vertrouwen vanuit clientinvoer.
+
+### Abonnementsautorisatie
+
+SubscriptionService biedt de volgende publieke methoden:
+
+- getSubscription()
+- requireApiAccess()
+- getEntitledDatasets()
+- getAvailableDatasets()
+
+Effectieve commerciële API-toegang vereist:
+
+- Een actief account.
+- Een actief abonnementsplan.
+- Een plan met ingeschakelde API-toegang.
+- Abonnementsstatus active of trialing.
+- Een geldige abonnementsperiode in UTC.
+- Voor persoonlijke accounts: precies één actieve, geverifieerde owner.
+
+De abonnementsperiode moet zijn begonnen en mag nog niet zijn verstreken.
+
+Opzegging tegen het einde van de abonnementsperiode behoudt toegang gedurende de resterende geldige periode.
+
+Schorsing van een persoonlijke owner blokkeert de effectieve API-toegang. Schorsing van een individueel organisatielid blokkeert diens beheerrechten, maar niet automatisch de API-toegang van de organisatie.
+
+Abonnementsstatussen en eventuele betalingsachterstanden worden bij de Stripe-integratie in fase 5 nader uitgewerkt.
+
+### Abonnementsplannen en limieten
+
+De bestaande LOCAL-seedgegevens zijn gecontroleerd.
+
+| Eigenschap | FREE | DATA |
+|---|---:|---:|
+| Maandprijs | EUR 0,00 | EUR 5,00 |
+| API-toegang | Nee | Ja |
+| Maximaal aantal API-keys | 0 | 5 |
+| Maximaal aantal origins per key | 0 | 10 |
+| Datasetrechten | 0 | 4 |
+
+Limieten worden dynamisch uit subscription_plans gelezen en zijn niet hardcoded in de services.
+
+Daadwerkelijke afdwinging van het aantal API-keys en origins volgt bij implementatie van de betreffende beheerservices.
+
+### Datasetrechten
+
+Er wordt onderscheid gemaakt tussen:
+
+- Entitled datasets: datasets waarop het abonnementsplan recht geeft.
+- Available datasets: datasets die daadwerkelijk voor levering in aanmerking komen.
+
+Een beschikbare dataset moet actief zijn en beschikken over een gepubliceerde actuele versie.
+
+Het DATA-plan omvat:
+
+- buildings_nl
+- trees_nl
+- streetlights_nl
+- forests_nl
+
+Tijdens de LOCAL-controle waren alle vier datasets en hun actuele versies nog in draft-status.
+
+Daarom retourneerde het DATA-plan vier datasetrechten en nul beschikbare datasets.
+
+De beschikbaarheidscontrole betreft de databasestatus en controleert nog niet de aanwezigheid van bestanden in R2.
+
+### Transactionele autorisatie en locking
+
+AccountAuthorization en SubscriptionService ondersteunen transactionele autorisatie.
+
+Bij locking is een actieve PDO-transactie verplicht. De aanroepende service is verantwoordelijk voor commit en rollback.
+
+De vergrendelingsstrategie is gericht op:
+
+- Gebruikersvergrendeling vóór accountvergrendeling.
+- Exclusieve vergrendeling van het betrokken account.
+- Exclusieve vergrendeling van het betrokken abonnement.
+- Gedeelde vergrendeling van abonnementsplannen.
+- Hercontrole van het persoonlijke owner-lidmaatschap.
+- Gedeelde vergrendeling bij transactionele datasetcontroles.
+
+Voor toekomstige API-keymutaties wordt eerst de accountautorisatie uitgevoerd, gevolgd door de abonnementsautorisatie binnen dezelfde transactie.
+
+Zelfstandige transactionele abonnementsautorisatie voor persoonlijke accounts vergrendelt eerst de owner.
+
+Nieuwe services moeten dezelfde vergrendelingsstrategie respecteren. Vooral wijzigingen in accountlidmaatschappen en gebruikersstatus vereisen aandacht voor een consistente lockvolgorde.
+
+Cloudflare-aanroepen worden niet uitgevoerd binnen deze databasetransacties.
+
+De LOCAL-database gebruikt READ-COMMITTED als transaction isolation level.
+
+### Zelfstandige en geïntegreerde tests
+
+| Testscript | Geslaagd | Mislukt |
+|---|---:|---:|
+| test-account-authorization.php | 39 | 0 |
+| test-subscription-service.php | 64 | 0 |
+| test-integrated-authorization.php | 35 | 0 |
+| test-authorization-concurrency.php | 23 | 0 |
+| Totaal stap 65 | 161 | 0 |
+
+De zelfstandige en geïntegreerde tests omvatten onder andere:
+
+- Accountlidmaatschap en owner-only beheer.
+- Accountisolatie.
+- Gebruikersstatus en e-mailverificatie.
+- Sessieversie en permanente sessie-invalidatie.
+- FREE- en DATA-abonnementsautorisatie.
+- Abonnementsstatussen en geldigheidsperioden.
+- Dynamische abonnementsgrenzen.
+- Persoonlijke accounts en organisaties.
+- Datasetrechten en publicatiestatus.
+- Schorsing en heractivering.
+- Transactionele samenwerking met UserStatusService.
+- Rollback en verwijdering van tijdelijke records.
+
+Alle tijdelijke records uit de zelfstandige en geïntegreerde tests zijn succesvol teruggedraaid.
+
+### Concurrencytests
+
+De concurrencytests gebruiken onafhankelijke PHP-processen met afzonderlijke PDO-verbindingen.
+
+| Scenario | Resultaat |
+|---|---|
+| A - Gelijktijdige autorisatie van hetzelfde account | Geslaagd |
+| B - Gelijktijdige autorisatie van verschillende DATA-accounts | Geslaagd |
+| C - Autorisatie tijdens definitieve schorsing | Geslaagd |
+| D - Autorisatie tijdens teruggedraaide schorsing | Geslaagd |
+
+De tests bevestigen binnen de geteste scenario's:
+
+- Autorisatie wacht op conflicterende vergrendelingen.
+- Verschillende DATA-accounts kunnen gelijktijdig worden geautoriseerd.
+- Het gedeelde DATA-plan veroorzaakt in het geteste scenario geen exclusieve blokkade.
+- Een gecommitteerde schorsing leidt tot weigering van API-toegang.
+- Een teruggedraaide schorsing behoudt API-toegang.
+- Geen workerfouten of deadlocks waargenomen.
+- Alle negen gecommitteerde tijdelijke testrecords zijn verwijderd.
+
+Alle vier scenario's en alle 23 testcontroles zijn geslaagd.
+
+### Cumulatieve testresultaten fase 4
+
+| Component | Resultaat |
+|---|---:|
+| ApiKeyGenerator | 47/47 |
+| AccountAuthorization | 39/39 |
+| SubscriptionService | 64/64 |
+| IntegratedAuthorization | 35/35 |
+| AuthorizationConcurrency | 23/23 |
+| Totaal | 208/208 |
+
+### Database en infrastructuur
+
+- Uitsluitend LOCAL gebruikt.
+- Geen nieuwe databasemigraties.
+- Geen wijzigingen aan bestaande abonnementsplannen.
+- Geen wijzigingen aan bestaande datasets.
+- Geen wijzigingen aan bestaande authenticatieservices.
+- Geen Cloudflare-aanroepen.
+- Geen wijzigingen aan TEST of PROD.
+
+Tijdelijke testrecords kunnen AUTO_INCREMENT-tellers verhogen.
+
+### Acceptatie en beperkingen
+
+Stap 65 is technisch geaccepteerd binnen de geteste LOCAL-scope.
+
+De gerichte concurrencytests zijn geen formeel bewijs dat alle mogelijke deadlocks uitgesloten zijn.
+
+Toekomstige muterende services moeten de afgesproken lockvolgorde respecteren en voorzien in correcte transactionele foutafhandeling.
+
+De volgende onderdelen zijn nog niet geïmplementeerd of geaccepteerd:
+
+- Persistente opslag van API-keys.
+- Daadwerkelijke API-keymutaties.
+- Afdwinging van API-keyquota bij gelijktijdige aanvragen.
+- Originvalidatie en originquota.
+- API-keybeheerendpoints en bijbehorende HTTP-beveiliging.
+- Cloudflare KV-synchronisatie.
+- Effectieve blokkering van tile-requests via de Worker.
+- Stripe-integratie.
+- TEST- en productieacceptatie.
+
+Deze onderdelen volgen in de resterende implementatiestappen.
+
+### Vervolg
+
+Stap 66 - API-keyservice en beheerendpoints.
+
+De gerealiseerde ApiKeyGenerator, AccountAuthorization en
+SubscriptionService vormen hiervoor de technische basis.
