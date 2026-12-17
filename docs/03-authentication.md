@@ -484,6 +484,78 @@ http://127.0.0.1:8080/api/account/google-callback.php
 
 Afzonderlijke OAuth-configuraties voor TEST en PROD zijn voorzien, maar nog niet operationeel gevalideerd.
 
+### 11.6 Validatie en consumptie van OAuth-transacties
+
+Tijdens stap 62.5 is de verwerking van OAuth-transacties
+in GoogleOAuthService aangescherpt.
+
+De implementatie hanteert de volgende uitgangspunten:
+
+- Een OAuth-transactie is vijf minuten geldig.
+- Een ontbrekende state leidt tot afwijzing van het verzoek.
+- Een onjuiste state leidt tot afwijzing van het verzoek.
+- Een ontbrekende of onjuiste state vernietigt geen nog
+  geldige OAuth-transactie.
+- Een verlopen OAuth-transactie wordt bij validatie verwijderd.
+- Een geldige state leidt tot eenmalige consumptie van
+  de OAuth-transactie.
+- Hergebruik van een geconsumeerde state wordt afgewezen.
+
+De state wordt gevalideerd voordat de authorization code
+wordt uitgewisseld met Google.
+
+### 11.7 Betrouwbaarheid van Google-e-mailadressen
+
+Google-authenticatie vereist een geverifieerd e-mailadres
+waarvoor Google gezaghebbend is.
+
+| Type e-mailadres | Voorwaarde | Toegestaan |
+|---|---|---|
+| Gmail | email_verified is true | Ja |
+| Google Workspace | email_verified is true en hd is aanwezig en niet leeg | Ja |
+| Extern e-mailadres | Geen geldige hd-claim | Nee |
+| Ongeverifieerd e-mailadres | email_verified is niet true | Nee |
+
+De controle wordt uitgevoerd in GoogleOAuthService::claims(),
+nadat de overige verplichte identity claims zijn gevalideerd.
+
+Deze beperking geldt voor nieuwe Google-gebruikers,
+terugkerende Google-gebruikers en expliciete accountkoppeling.
+
+Gebruikers met externe e-mailadressen kunnen zich blijven
+registreren via de reguliere registratieprocedure met
+e-mailverificatie en wachtwoord.
+
+Ondersteuning van externe Google-e-mailadressen met een
+aanvullende eigen verificatieprocedure valt buiten de
+huidige implementatie.
+
+Deze beperking is een bewuste ontwerpbeslissing.
+
+### 11.8 Beveiliging van callbackresponses
+
+De Google OAuth-callback is tijdens stap 62.5 aangescherpt.
+
+De callback stelt de volgende HTTP-responseheaders in:
+
+| Header | Waarde |
+|---|---|
+| Referrer-Policy | no-referrer |
+| Cache-Control | no-store |
+
+Na succesvolle authenticatie wordt de server-side sessie
+opgeslagen en afgesloten.
+
+Vervolgens wordt een HTTP 303-redirect naar het endpoint
+me.php uitgevoerd en wordt de verdere scriptuitvoering
+expliciet beëindigd.
+
+Hiermee wordt het risico op ongewenste caching en verspreiding
+van OAuth-gerelateerde URL-gegevens beperkt.
+
+De uiteindelijke responseheaders en serverlogging moeten
+tijdens deployment afzonderlijk worden gevalideerd.
+
 ## 12. Auditregistratie
 
 Beveiligingsrelevante gebeurtenissen worden geregistreerd in `audit_log`.
@@ -666,6 +738,7 @@ De development router beperkt toegang tot expliciet toegestane API-routes.
 
 Deze router is niet bedoeld als productiewebserver.
 
+
 ## 15. Geautomatiseerde tests
 
 De authenticatie bevat afzonderlijke regressietests.
@@ -679,9 +752,9 @@ De authenticatie bevat afzonderlijke regressietests.
 | `test-logout-service.php` | 10 |
 | `test-session-timeouts.php` | 9 |
 | `test-password-reset.php` | 20 |
-| `test-google-authentication.php` | 28 |
+| `test-google-authentication.php` | 40 |
 | `test-user-status-service.php` | 22 |
-| **Totaal** | **134** |
+| **Totaal** | **146** |
 
 Volledige regressietest uitvoeren vanuit de repository-root:
 
@@ -780,6 +853,55 @@ de authenticatieservices of de hostingconfiguratie.
 De databaseverbindingslimieten voor TEST en PROD moeten
 afzonderlijk worden gecontroleerd.
 
+### 15.3 Google-authenticatietests
+
+Tijdens stap 62.5 is het bestaande Google-authenticatietestscript
+uitgebreid van 28 naar 40 controles.
+
+Het testscript bevindt zich in:
+
+```text
+scripts/test-google-authentication.php
+```
+
+Het script ondersteunt twee uitvoeringsmodi.
+
+Offline OAuth-tests:
+
+```bash
+php scripts/test-google-authentication.php --offline
+```
+
+Volledige Google-authenticatietest:
+
+```bash
+php scripts/test-google-authentication.php
+```
+
+| Onderdeel | Controles |
+|---|---:|
+| PKCE en state-validatie | 10 |
+| Algemene claimvalidatie | 7 |
+| Betrouwbaarheid e-mailadressen | 5 |
+| Accountprovisioning en Google-login | 4 |
+| Accountkoppeling en lokale authenticatie | 14 |
+| **Totaal** | **40** |
+
+De offline uitvoering bevat 22 controles en vereist geen
+databaseverbinding of daadwerkelijke communicatie met Google.
+
+De volledige uitvoering bevat daarnaast 18 databasegerelateerde
+controles.
+
+De databasegerelateerde tests gebruiken tijdelijke fixtures
+binnen een databasetransactie die na afloop wordt teruggedraaid.
+
+De oorspronkelijke 28 controles zijn behouden.
+
+De aanvullende controles valideren het behoud van geldige
+OAuth-transacties, de verwijdering van verlopen transacties
+en de betrouwbaarheid van Google-e-mailadressen.
+
 ## 16. HTTP-integratietests
 
 De rate-limitblokkades zijn voor alle negen beveiligde authenticatie-endpoints gecontroleerd.
@@ -814,7 +936,11 @@ Laatste validatie: 17 december 2026.
 
 | Onderdeel | Resultaat |
 |---|---|
-| Authenticatie-regressietests | 134/134 geslaagd |
+| Authenticatie-regressietests | 134/134 geslaagd bij stap 62.4 |
+| Actueel aantal authenticatieregressiecontroles | 146 |
+| Google OAuth offline tests | 22/22 geslaagd |
+| Google-authenticatietests | 40/40 geslaagd |
+| Daadwerkelijke Google-login in LOCAL | Geslaagd |
 | User status service | 22/22 geslaagd (onderdeel van regressietests) |
 | HTTP sessie-invalidatie | 9/9 geslaagd |
 | Auditregistratie statuswijzigingen | Geslaagd |
@@ -915,6 +1041,54 @@ fout in de authenticatie-implementatie.
 
 Stap 62.4 is functioneel geaccepteerd voor LOCAL.
 
+### 17.3 Google OAuth-beveiliging
+
+Op 17 december 2026 zijn de aanvullende Google OAuth-tests
+succesvol uitgevoerd in LOCAL.
+
+| Onderdeel | Resultaat |
+|---|---|
+| PHP-syntaxcontrole | Geslaagd |
+| Offline OAuth-tests | 22/22 geslaagd |
+| Volledige Google-authenticatietest | 40/40 geslaagd |
+| Behoud OAuth-transactie bij onjuiste state | Geslaagd |
+| Behoud OAuth-transactie bij ontbrekende state | Geslaagd |
+| Eenmalige consumptie van geldige state | Geslaagd |
+| Verwijdering verlopen OAuth-transactie | Geslaagd |
+| Acceptatie geverifieerd Gmail-adres | Geslaagd |
+| Acceptatie geverifieerd Workspace-adres | Geslaagd |
+| Afwijzing extern e-mailadres zonder hd | Geslaagd |
+| Afwijzing extern e-mailadres met lege hd | Geslaagd |
+| Afwijzing ongeverifieerd Workspace-adres | Geslaagd |
+| Daadwerkelijke Google-login | Geslaagd |
+| Behoud bestaande gebruikersidentiteit | Geslaagd |
+
+De daadwerkelijke Google-login is uitgevoerd met een
+bestaande Google-gebruiker in LOCAL.
+
+Na succesvolle authenticatie is de gebruiker doorgestuurd
+naar me.php. De JSON-response bevatte de oorspronkelijke
+gebruikers-ID en gebruikers-UUID.
+
+De bestaande accountprovisioning, expliciete accountkoppeling
+en lokale authenticatie zijn succesvol gevalideerd via
+de geautomatiseerde servicetests.
+
+Een daadwerkelijke Google Workspace-login en een volledige
+interactieve accountkoppeling zijn niet uitgevoerd.
+
+Er zijn geen aanvullende Google-concurrencytests uitgevoerd.
+
+De wijzigingen vereisen geen databasemigratie.
+
+Het totale aantal beschikbare functionele
+authenticatieregressiecontroles is verhoogd van 134 naar 146.
+
+De geïntegreerde uitvoering van alle regressietests volgt
+tijdens stap 62.7.
+
+Stap 62.5 is functioneel geaccepteerd voor LOCAL.
+
 ## 18. Geïntegreerde beveiligingscontrole — stap 62
 
 | Stap | Onderwerp | Status |
@@ -923,7 +1097,7 @@ Stap 62.4 is functioneel geaccepteerd voor LOCAL.
 | 62.2 | Atomaire rate limiting | Afgerond in LOCAL |
 | 62.3 | Permanente sessie-invalidatie bij gebruikerssuspensie | Afgerond in LOCAL |
 | 62.4 | Token concurrency en transacties | Afgerond in LOCAL |
-| 62.5 | Google OAuth-beveiliging | Open |
+| 62.5 | Google OAuth-beveiliging | Afgerond in LOCAL |
 | 62.6 | Omgevingsconfiguratie en isolatie | Open |
 | 62.7 | Geïntegreerde regressie- en beveiligingstests | Open |
 | 62.8 | Definitieve acceptatie en documentatie | Open |
@@ -954,11 +1128,31 @@ Stap 62.4 is functioneel geaccepteerd voor LOCAL.
 
 ### Google OAuth
 
-- Ongeldige OAuth-states worden afgewezen voordat de rate limiter wordt aangeroepen.
-- Een ongeldige state kan de bestaande OAuth-transactie ongeldig maken.
-- De betrouwbaarheid van Google-verificatie voor externe e-maildomeinen moet aanvullend worden beoordeeld.
-- Expliciete accountkoppeling moet nog volledig interactief worden gevalideerd.
-- OAuth-gegevens mogen niet terechtkomen in serverlogs of URL-logging.
+- Ongeldige OAuth-states worden afgewezen voordat de rate
+  limiter wordt aangeroepen.
+- Een onjuiste of ontbrekende state vernietigt niet langer
+  een nog geldige OAuth-transactie.
+- Geldige OAuth-transacties kunnen slechts eenmaal worden
+  geconsumeerd.
+- Verlopen OAuth-transacties worden bij validatie verwijderd.
+- Google-authenticatie is bewust beperkt tot geverifieerde
+  Gmail- en Google Workspace-adressen.
+- Externe Google-e-mailadressen zonder geldige hd-claim
+  worden niet ondersteund.
+- Reguliere registratie met externe e-mailadressen blijft
+  mogelijk via de eigen e-mailverificatieprocedure.
+- Expliciete accountkoppeling is succesvol getest op
+  serviceniveau, maar nog niet volledig interactief.
+- Een daadwerkelijke Google Workspace-login moet nog
+  worden gevalideerd.
+- Gelijktijdige Google-registraties en accountkoppelingen
+  zijn niet afzonderlijk getest.
+- OAuth-gegevens mogen niet terechtkomen in serverlogs
+  of URL-logging.
+- De uiteindelijke callback-responseheaders moeten tijdens
+  deployment worden gecontroleerd.
+- Google OAuth-configuratie voor TEST en PROD moet nog
+  operationeel worden gevalideerd.
 
 ### Tokens en transacties
 

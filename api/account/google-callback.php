@@ -2,7 +2,12 @@
 declare(strict_types=1);
 require_once __DIR__.'/../../lib/ApiResponse.php';
 require_once __DIR__.'/../../lib/ApiRequest.php';
+//--------------------------------------------------
+// Security response headers
+//--------------------------------------------------
+
 header('Referrer-Policy: no-referrer');
+header('Cache-Control: no-store');
 try {
     require_once __DIR__.'/../../config/google.php';
     require_once __DIR__.'/../../lib/AuthSession.php';
@@ -24,7 +29,20 @@ try {
     $pdo->beginTransaction();
     try { $u=GoogleAuthenticationService::authenticate($pdo,$identity,$link); $pdo->commit(); }
     catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
-    AuthSession::establish($u); session_write_close();
-    header('Cache-Control: no-store'); header('Location: /api/account/me.php',true,303);
+    //--------------------------------------------------
+    // Establish authenticated session
+    //--------------------------------------------------
+
+    AuthSession::establish($u);
+
+    session_write_close();
+
+    //--------------------------------------------------
+    // Redirect authenticated user
+    //--------------------------------------------------
+
+    header('Location: /api/account/me.php', true, 303);
+
+    exit;
 } catch (DomainException $e) { ApiResponse::error('GOOGLE_AUTH_FAILED','Google authentication failed or explicit account linking is required.',403); }
 catch (Throwable $e) { error_log('Google callback failed.'); ApiResponse::error('INTERNAL_ERROR','An internal error occurred.',500); }

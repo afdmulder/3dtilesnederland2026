@@ -133,6 +133,11 @@ De volgende functionaliteit is geïmplementeerd en getest in LOCAL:
 - Permanente tokeninvalidatie bij gebruikerssuspensie.
 - Transactionele bescherming tegen gelijktijdige tokenverzoeken.
 - Geautomatiseerde concurrencytests voor authenticatietokens.
+- Bescherming van OAuth-transacties tegen onjuiste en ontbrekende states.
+- Eenmalige consumptie van geldige OAuth-transacties.
+- Automatische verwijdering van verlopen OAuth-transacties bij validatie.
+- Aanvullende beveiliging van Google OAuth-callbackresponses.
+- Google-authenticatie beperkt tot geverifieerde Gmail- en Google Workspace-adressen.
 
 De definitieve geïntegreerde beveiligingscontrole is nog in uitvoering.
 
@@ -142,7 +147,11 @@ Laatste validatie: 17 december 2026.
 
 | Onderdeel | Resultaat |
 |---|---|
-| Authenticatie-regressietests | 134/134 geslaagd |
+| Authenticatie-regressietests | 134/134 geslaagd bij stap 62.4 |
+| Actueel aantal authenticatieregressiecontroles | 146 |
+| Google OAuth offline tests | 22/22 geslaagd |
+| Google-authenticatietests | 40/40 geslaagd |
+| Daadwerkelijke Google-login in LOCAL | Geslaagd |
 | HTTP sessie-invalidatie | 9/9 geslaagd |
 | Rate-limit concurrencytests | 3/3 geslaagd |
 | HTTP rate-limitblokkades | 9/9 geslaagd |
@@ -158,7 +167,27 @@ De concurrencytest gebruikt twintig onafhankelijke PHP-processen met een limiet 
 
 Bij alle drie uitvoeringen zijn exact vijf requests toegestaan, vijftien requests geblokkeerd en vijf pogingen geregistreerd.
 
-De Google callback-rate-limitblokkade is getest met vooraf aangemaakte auditrecords. De volledige OAuth-beveiligingscontrole en validatie van TEST en PROD staan nog open.
+De Google callback-rate-limitblokkade is getest met vooraf
+aangemaakte auditrecords.
+
+Tijdens stap 62.5 is de Google OAuth-beveiliging aanvullend
+beoordeeld en aangescherpt.
+
+Ongeldige of ontbrekende OAuth-states vernietigen niet langer
+een nog geldige OAuth-transactie. Geldige transacties kunnen
+slechts eenmaal worden geconsumeerd.
+
+Google-authenticatie is beperkt tot geverifieerde Gmail-adressen
+en Google Workspace-adressen waarvoor Google gezaghebbend is.
+Reguliere registratie met andere e-mailadressen blijft mogelijk.
+
+Alle 40 Google-authenticatiecontroles zijn geslaagd, inclusief
+22 offline OAuth-controles. Een daadwerkelijke Google-login
+met een bestaande gebruiker is succesvol uitgevoerd in LOCAL.
+
+De Google OAuth-beveiligingscontrole is functioneel geaccepteerd
+voor LOCAL. De geïntegreerde regressietest met 146 controles
+en validatie van TEST en PROD staan nog open.
 
 De authenticatietoken-tests valideren gelijktijdige
 e-mailverificatie, tokenvervanging, wachtwoordherstel,
