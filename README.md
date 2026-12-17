@@ -167,7 +167,7 @@ De volgende functionaliteit is geïmplementeerd en getest in LOCAL:
 - Expliciete toegangsbeperkingen voor development-endpoints.
 - Validatie van de bescherming van configuratiebestanden.
 
-De definitieve geïntegreerde beveiligingscontrole is nog in uitvoering.
+De geïntegreerde regressie- en beveiligingstests van stap 62.7 zijn succesvol afgerond in LOCAL. De definitieve acceptatie van stap 62.8 en deploymentvalidatie staan nog open.
 
 ## Testresultaten
 
@@ -176,7 +176,16 @@ Laatste validatie: 17 december 2026.
 | Onderdeel | Resultaat |
 |---|---|
 | Authenticatie-regressietests | 134/134 geslaagd bij stap 62.4 |
-| Actueel aantal authenticatieregressiecontroles | 146 |
+| Actuele authenticatieregressietests (stap 62.7) | 146/146 geslaagd |
+| SQL-parser | 16/16 geslaagd |
+| Databaseverbinding en TLS | Geslaagd |
+| Accountservice | 10/10 geslaagd |
+| Mailtemplates NL/EN (zonder verzending) | Geslaagd |
+| Rate limiter concurrency (stap 62.7) | 5 toegestaan, 15 geblokkeerd, 0 fouten |
+| Authenticatietoken-controles (stap 62.7) | 84/84 geslaagd |
+| HTTP-integratie (stap 62.7) | 9/9 onderdelen afgerond |
+| Bescherming interne bestanden (stap 62.7) | 14/14 geslaagd |
+| Google OAuth-callbackheaders (stap 62.7) | Geslaagd |
 | Google OAuth offline tests | 22/22 geslaagd |
 | Google-authenticatietests | 40/40 geslaagd |
 | Daadwerkelijke Google-login in LOCAL | Geslaagd |
@@ -222,8 +231,8 @@ Alle 40 Google-authenticatiecontroles zijn geslaagd, inclusief
 met een bestaande gebruiker is succesvol uitgevoerd in LOCAL.
 
 De Google OAuth-beveiligingscontrole is functioneel geaccepteerd
-voor LOCAL. De geïntegreerde regressietest met 146 controles
-en validatie van TEST en PROD staan nog open.
+voor LOCAL. De geïntegreerde regressietest met 146 controles is geslaagd.
+Validatie van TEST en PROD staat nog open.
 
 De authenticatietoken-tests valideren gelijktijdige
 e-mailverificatie, tokenvervanging, wachtwoordherstel,
@@ -241,8 +250,8 @@ uur vastgesteld. Na het beschikbaar komen van nieuwe
 databaseverbindingen is de volledige test succesvol uitgevoerd.
 
 De authenticatietoken-tests zijn geaccepteerd voor LOCAL.
-De geïntegreerde beveiligingscontrole en validatie van TEST
-en PROD zijn nog niet afgerond.
+De geïntegreerde regressietests zijn geslaagd in LOCAL.
+Definitieve acceptatie en validatie van TEST en PROD staan nog open.
 
 Tijdens stap 62.6 zijn de omgevingsconfiguratie,
 hostnamevalidatie en server-side sessieopslag aangescherpt.
@@ -260,8 +269,13 @@ functioneel getest.
 
 Stap 62.6 is functioneel geaccepteerd voor LOCAL.
 
-De geïntegreerde regressietests en de daadwerkelijke
-deploymentvalidatie van TEST en PROD staan nog open.
+De geïntegreerde regressietests zijn afgerond in LOCAL.
+De daadwerkelijke deploymentvalidatie van TEST en PROD staat nog open.
+
+Tijdens stap 62.7 zijn uitsluitend twee testprogramma's aangepast:
+`test-logout-service.php` en `test-session-timeouts.php`.
+Beide gebruiken SESSION_SAVE_PATH voor hun tijdelijke sessiedirectory.
+Er waren geen aanvullende applicatiewijzigingen nodig.
 
 ## Technische documentatie
 

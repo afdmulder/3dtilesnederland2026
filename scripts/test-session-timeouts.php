@@ -23,7 +23,15 @@ if (!mkdir($dir, 0700)) {
     throw new RuntimeException('Cannot create session directory.');
 }
 
-session_save_path($dir);
+//--------------------------------------------------
+// Configure isolated session storage for this test
+//--------------------------------------------------
+
+ini_set('session.save_handler', 'files');
+
+if (!putenv('SESSION_SAVE_PATH=' . $dir)) {
+    throw new RuntimeException('Cannot configure test session directory.');
+}
 
 $results = [];
 

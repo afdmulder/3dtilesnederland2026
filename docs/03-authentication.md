@@ -1,6 +1,6 @@
 # 3DTilesNederland — Fase 3: Authenticatie en beveiliging
 
-**Status:** Geïmplementeerd in LOCAL; geïntegreerde beveiligingscontrole in uitvoering
+**Status:** Geïmplementeerd in LOCAL; geïntegreerde regressietests geslaagd; definitieve acceptatie open
 **Auteur:** André Mulder
 **Laatste actualisatie:** 17 december 2026
 
@@ -340,6 +340,9 @@ De opslaglocatie wordt per omgeving ingesteld via:
 
 ```ini
 SESSION_SAVE_PATH=
+```
+
+De directory moet bestaan, absoluut en schrijfbaar zijn. In LOCAL is de private sessiedirectory buiten de publieke documentroot gevalideerd met directoryrechten 700 en sessiebestandsrechten 600.
 
 ## 9. CSRF-bescherming
 
@@ -584,8 +587,7 @@ expliciet beëindigd.
 Hiermee wordt het risico op ongewenste caching en verspreiding
 van OAuth-gerelateerde URL-gegevens beperkt.
 
-De uiteindelijke responseheaders en serverlogging moeten
-tijdens deployment afzonderlijk worden gevalideerd.
+De succesvolle en ongeldige callbackresponses zijn tijdens stap 62.7 in LOCAL gevalideerd. De uiteindelijke responseheaders en serverlogging moeten tijdens deployment opnieuw worden gecontroleerd.
 
 ## 12. Auditregistratie
 
@@ -1080,7 +1082,16 @@ Laatste validatie: 17 december 2026.
 | Onderdeel | Resultaat |
 |---|---|
 | Authenticatie-regressietests | 134/134 geslaagd bij stap 62.4 |
-| Actueel aantal authenticatieregressiecontroles | 146 |
+| Actuele authenticatieregressietests (stap 62.7) | 146/146 geslaagd |
+| SQL-parser | 16/16 geslaagd |
+| Databaseverbinding en TLS | Geslaagd |
+| Accountservice | 10/10 geslaagd |
+| Mailtemplates NL/EN (zonder verzending) | Geslaagd |
+| Rate limiter concurrency (stap 62.7) | 5 toegestaan, 15 geblokkeerd, 0 fouten |
+| Authenticatietoken-controles (stap 62.7) | 84/84 geslaagd |
+| HTTP-integratie (stap 62.7) | 9/9 onderdelen afgerond |
+| Bescherming interne bestanden (stap 62.7) | 14/14 geslaagd |
+| Google OAuth-callbackheaders (stap 62.7) | Geslaagd |
 | Google OAuth offline tests | 22/22 geslaagd |
 | Google-authenticatietests | 40/40 geslaagd |
 | Daadwerkelijke Google-login in LOCAL | Geslaagd |
@@ -1238,8 +1249,7 @@ De wijzigingen vereisen geen databasemigratie.
 Het totale aantal beschikbare functionele
 authenticatieregressiecontroles is verhoogd van 134 naar 146.
 
-De geïntegreerde uitvoering van alle regressietests volgt
-tijdens stap 62.7.
+De geïntegreerde uitvoering van de 146 functionele controles is tijdens stap 62.7 succesvol afgerond.
 
 Stap 62.5 is functioneel geaccepteerd voor LOCAL.
 
@@ -1333,6 +1343,39 @@ op Hostinger TEST en PROD moet nog worden gevalideerd.
 
 Stap 62.6 is functioneel geaccepteerd voor LOCAL.
 
+### 17.5 Geïntegreerde regressietests — stap 62.7
+
+Op 17 december 2026 zijn de geplande regressie- en beveiligingstests in LOCAL afgerond.
+
+| Onderdeel | Resultaat |
+|---|---|
+| Technische basistests | SQL-parser 16/16, accountservice 10/10, database/TLS en mailtemplates geslaagd |
+| Functionele authenticatietests | 146/146 geslaagd over meerdere uitvoeringen |
+| Rate limiter concurrency | 20 workers: 5 toegestaan, 15 geblokkeerd, 0 fouten; 5 testrecords verwijderd |
+| Authenticatietoken concurrency | 7 scenario's, 84/84 controles, 100 workers, 5 succesvolle acties, 95 afgewezen, 0 fouten; 70 testrecords verwijderd |
+
+De logout- en sessietime-outtests zijn aangepast om hun tijdelijke sessiedirectory via SESSION_SAVE_PATH te configureren in plaats van rechtstreeks via session_save_path(). De sessiehandler is files. Na correctie zijn respectievelijk 10/10 en 9/9 controles geslaagd. De sessietime-outtest gebruikt een bestaande actieve LOCAL-testgebruiker. Er zijn geen applicatiebestanden gewijzigd.
+
+#### HTTP-integratie
+
+| Onderdeel | Resultaat |
+|---|---|
+| Beschikbaarheid PHP-server | HTTP 200 voor CSRF-endpoint |
+| Omgevingsisolatie en hostnamevalidatie | 5/5 geslaagd |
+| Sessieopslag en cookies | Private opslag, rechten 700/600, HttpOnly en SameSite=Lax gevalideerd |
+| CSRF | Ontbrekend, ongeldig en sessievreemd token: 403 |
+| Login, sessievalidatie en logout | 6/6 onderdelen geslaagd; sessie-ID vernieuwd, oud bestand verwijderd, hergebruik na logout 401/403 |
+| HTTP-rate-limiting | Forgot password: vijf keer 202, zesde verzoek 429, RATE_LIMIT_EXCEEDED, Retry-After 3600 |
+| Google OAuth | Ongeldige callback 403; echte Gmail-login met bestaande gebruiker en callback 303 |
+| Bescherming interne bestanden | 14/14 routes HTTP 404 |
+| Eindbeoordeling | Geplande LOCAL-controles geslaagd |
+
+Bij de succesvolle Google-callback zijn Cache-Control: no-store, no-cache, must-revalidate en Referrer-Policy: no-referrer vastgesteld. De redirect verwijst naar /api/account/me.php. De sessie-ID wordt vernieuwd en de cookie bevat HttpOnly en SameSite=Lax. Secure ontbreekt zoals verwacht bij LOCAL HTTP. De negatieve callback retourneert Cache-Control: no-store en Referrer-Policy: no-referrer.
+
+De HTTP-rate-limitregressie is uitgevoerd op één representatief endpoint; de eerdere controles van alle negen endpoints blijven afzonderlijke historische resultaten. De vijf reguliere auditrecords van deze HTTP-test zijn behouden. De tijdelijke cookie jar en shellvariabelen zijn verwijderd. De private sessiedirectory is niet leeggemaakt.
+
+De eerdere beperkingen van de concurrencytests blijven gelden. Een echte Workspace-login, interactieve accountkoppeling, aanvullende Google-concurrencytests en deploymentvalidatie zijn niet uitgevoerd. Stap 62.8 blijft open.
+
 ## 18. Geïntegreerde beveiligingscontrole — stap 62
 
 | Stap | Onderwerp | Status |
@@ -1343,7 +1386,7 @@ Stap 62.6 is functioneel geaccepteerd voor LOCAL.
 | 62.4 | Token concurrency en transacties | Afgerond in LOCAL |
 | 62.5 | Google OAuth-beveiliging | Afgerond in LOCAL |
 | 62.6 | Omgevingsconfiguratie en isolatie | Afgerond in LOCAL |
-| 62.7 | Geïntegreerde regressie- en beveiligingstests | Open |
+| 62.7 | Geïntegreerde regressie- en beveiligingstests | Afgerond in LOCAL |
 | 62.8 | Definitieve acceptatie en documentatie | Open |
 
 ## 19. Bekende beperkingen en aandachtspunten

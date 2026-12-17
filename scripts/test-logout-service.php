@@ -15,8 +15,15 @@ $dir = sys_get_temp_dir() . '/3dtiles-logout-' . bin2hex(random_bytes(12));
 if (!mkdir($dir, 0700)) {
     throw new RuntimeException('Cannot create test session directory.');
 }
+//--------------------------------------------------
+// Configure isolated session storage for this test
+//--------------------------------------------------
+
 ini_set('session.save_handler', 'files');
-session_save_path($dir);
+
+if (!putenv('SESSION_SAVE_PATH=' . $dir)) {
+    throw new RuntimeException('Cannot configure test session directory.');
+}
 $results = [];
 try {
     $token = AuthSession::establish(['id' => 1, 'session_version' => 1]);
