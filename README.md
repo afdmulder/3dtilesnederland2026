@@ -126,8 +126,8 @@ moeten tijdens deployment worden gevalideerd.
 |---|---|---|
 | 1 | Cloudflare-infrastructuur | Afgerond |
 | 2 | Database foundation | Afgerond |
-| 3 | Authenticatie en beveiliging | In uitvoering |
-| 4 | API-key management | Gepland |
+| 3 | Authenticatie en beveiliging | Afgerond in LOCAL |
+| 4 | API-key management | Gereed om te starten |
 | 5 | Abonnementen en Stripe | Gepland |
 | 6 | Gebruiksstatistieken en monitoring | Gepland |
 | 7 | Website en klantportaal | Gepland |
@@ -167,7 +167,7 @@ De volgende functionaliteit is geïmplementeerd en getest in LOCAL:
 - Expliciete toegangsbeperkingen voor development-endpoints.
 - Validatie van de bescherming van configuratiebestanden.
 
-De geïntegreerde regressie- en beveiligingstests van stap 62.7 zijn succesvol afgerond in LOCAL. De definitieve acceptatie van stap 62.8 en deploymentvalidatie staan nog open.
+De geïntegreerde regressie- en beveiligingstests van stap 62.7 zijn succesvol afgerond in LOCAL. De definitieve acceptatie van stap 62.8 is afgerond voor LOCAL. Deploymentvalidatie staat nog open.
 
 ## Testresultaten
 
@@ -251,7 +251,7 @@ databaseverbindingen is de volledige test succesvol uitgevoerd.
 
 De authenticatietoken-tests zijn geaccepteerd voor LOCAL.
 De geïntegreerde regressietests zijn geslaagd in LOCAL.
-Definitieve acceptatie en validatie van TEST en PROD staan nog open.
+De definitieve acceptatie voor LOCAL is afgerond. Validatie van TEST en PROD staat nog open.
 
 Tijdens stap 62.6 zijn de omgevingsconfiguratie,
 hostnamevalidatie en server-side sessieopslag aangescherpt.
@@ -276,6 +276,22 @@ Tijdens stap 62.7 zijn uitsluitend twee testprogramma's aangepast:
 `test-logout-service.php` en `test-session-timeouts.php`.
 Beide gebruiken SESSION_SAVE_PATH voor hun tijdelijke sessiedirectory.
 Er waren geen aanvullende applicatiewijzigingen nodig.
+
+## Formele acceptatie fase 3
+
+| Onderdeel | Status |
+|---|---|
+| Acceptatiedatum | 17 december 2026 |
+| Omgeving | LOCAL |
+| Referentiecommit geteste implementatie | `8df5604` |
+| Functionele acceptatie | Geslaagd |
+| Beveiligingsacceptatie | Geslaagd binnen de geteste scenario's |
+| Geïntegreerde beveiligingscontrole (stap 62) | Afgerond in LOCAL |
+| Productieacceptatie | Open |
+
+Er zijn geen blokkerende aandachtspunten vastgesteld voor de start van fase 4: API-keymanagement en Cloudflare-synchronisatie. De bekende beperkingen en verplichte deploymentcontroles blijven van kracht en zijn vastgelegd in [03-authentication.md](docs/03-authentication.md), paragrafen 17.6 en 19.
+
+De acceptatie is geen onafhankelijke penetratietest of productiecertificering. De authenticatie-endpoints worden pas tijdens gecontroleerde deployment beschikbaar gesteld voor TEST en PROD.
 
 ## Technische documentatie
 

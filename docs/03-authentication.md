@@ -1,6 +1,6 @@
 # 3DTilesNederland — Fase 3: Authenticatie en beveiliging
 
-**Status:** Geïmplementeerd in LOCAL; geïntegreerde regressietests geslaagd; definitieve acceptatie open
+**Status:** Afgerond en geaccepteerd in LOCAL; productieacceptatie open
 **Auteur:** André Mulder
 **Laatste actualisatie:** 17 december 2026
 
@@ -1374,7 +1374,49 @@ Bij de succesvolle Google-callback zijn Cache-Control: no-store, no-cache, must-
 
 De HTTP-rate-limitregressie is uitgevoerd op één representatief endpoint; de eerdere controles van alle negen endpoints blijven afzonderlijke historische resultaten. De vijf reguliere auditrecords van deze HTTP-test zijn behouden. De tijdelijke cookie jar en shellvariabelen zijn verwijderd. De private sessiedirectory is niet leeggemaakt.
 
-De eerdere beperkingen van de concurrencytests blijven gelden. Een echte Workspace-login, interactieve accountkoppeling, aanvullende Google-concurrencytests en deploymentvalidatie zijn niet uitgevoerd. Stap 62.8 blijft open.
+De eerdere beperkingen van de concurrencytests blijven gelden. Een echte Workspace-login, interactieve accountkoppeling, aanvullende Google-concurrencytests en deploymentvalidatie zijn niet uitgevoerd. De definitieve LOCAL-acceptatie is vastgelegd in paragraaf 17.6.
+
+### 17.6 Definitieve acceptatie — stap 62.8
+
+Op 17 december 2026 is fase 3 formeel geaccepteerd voor LOCAL op basis van de eerder uitgevoerde functionele regressietests, concurrencytests en HTTP-integratie- en beveiligingscontroles.
+
+| Onderdeel | Besluit |
+|---|---|
+| Omgeving | LOCAL |
+| Referentiecommit geteste implementatie | `8df5604` |
+| Functionele acceptatie | Geslaagd |
+| Beveiligingsacceptatie | Geslaagd binnen de geteste scenario's |
+| Blokkerende aandachtspunten voor fase 4 | Geen vastgesteld |
+| Productieacceptatie | Open |
+
+De authenticatielaag is geaccepteerd als fundament voor API-keymanagement, abonnementenbeheer en het toekomstige klantportaal. De acceptatie is geen onafhankelijke penetratietest of productiecertificering. Tijdens stap 62.8 zijn geen aanvullende applicatiewijzigingen, databasemigraties of nieuwe tests uitgevoerd.
+
+#### Verplichte validatie vóór productiegebruik
+
+Tijdens gecontroleerde deployment (fase 9) worden eerst TEST en vervolgens PROD gevalideerd:
+
+- Vertrouwde server-side DEPLOYMENT_ENV-configuratie, hostnamevalidatie en afzonderlijke databases, gebruikers, rechten en verbindingslimieten.
+- HTTPS, Secure-, HttpOnly- en SameSite-cookies, afzonderlijke private sessiedirectories, toegangsrechten en automatische opruiming.
+- Bescherming van configuratiebestanden, dependencies en beheerscripts via de daadwerkelijke webserver; beoordeling van de PHP X-Powered-By-header.
+- Afzonderlijke Google OAuth-configuraties en redirect-URI's, callbackheaders en bescherming van gevoelige gegevens in serverlogs.
+- Daadwerkelijke SMTP-verzending vanuit TEST en PROD.
+- Vertrouwde proxyconfiguratie en IP-adresdetectie.
+- Gecontroleerde activering van authenticatie-endpoints en regressievalidatie met veilige testgegevens.
+- Daadwerkelijke Google Workspace-login en aanvullende tests van gelijktijdige Google-registraties en accountkoppelingen vóór productie.
+
+#### Bewust uitgestelde werkzaamheden
+
+| Onderdeel | Vervolg |
+|---|---|
+| Interactieve Google-accountkoppeling | Fase 7, klantportaal; valideren vóór publieke beschikbaarstelling van deze functie |
+| Aanvullende token-concurrencyscenario's en niet-waargenomen transactievolgorde | Uitgesteld; beperkingen in paragraaf 19 behouden |
+| Afhankelijkheid bestaande LOCAL-testgebruiker bij sessietime-outtest | Uitgesteld |
+| Auditretentie en beveiligingsmonitoring | Fase 6; operationeel inrichten vóór productie |
+| Cloudflare Worker rate limiting | Fase 4/6 |
+| Datasetquota | Fase 5/6 |
+| Accountbeheer en gebruikerssuspensie via beheerinterface | Fase 7 |
+
+Alle overige bekende beperkingen in paragraaf 19 blijven van kracht. De uitgestelde werkzaamheden blokkeren de start van fase 4 niet. Hun relevantie voor productiegebruik wordt tijdens de productieacceptatie opnieuw beoordeeld.
 
 ## 18. Geïntegreerde beveiligingscontrole — stap 62
 
@@ -1387,7 +1429,7 @@ De eerdere beperkingen van de concurrencytests blijven gelden. Een echte Workspa
 | 62.5 | Google OAuth-beveiliging | Afgerond in LOCAL |
 | 62.6 | Omgevingsconfiguratie en isolatie | Afgerond in LOCAL |
 | 62.7 | Geïntegreerde regressie- en beveiligingstests | Afgerond in LOCAL |
-| 62.8 | Definitieve acceptatie en documentatie | Open |
+| 62.8 | Definitieve acceptatie en documentatie | Afgerond in LOCAL |
 
 ## 19. Bekende beperkingen en aandachtspunten
 
@@ -1501,7 +1543,7 @@ De eerdere beperkingen van de concurrencytests blijven gelden. Een echte Workspa
 
 ## 20. Vervolg
 
-Na afronding van de geïntegreerde beveiligingscontrole vormt de authenticatielaag de basis voor fase 4: API-keybeheer en Cloudflare-synchronisatie.
+De geïntegreerde beveiligingscontrole is afgerond voor LOCAL. De authenticatielaag vormt de geaccepteerde basis voor fase 4: API-keybeheer en Cloudflare-synchronisatie. Fase 4 kan worden gestart.
 
 Daarna volgen abonnementen, Stripe-integratie, gebruiksstatistieken, het klantportaal, datasetpublicatie en productie-deployment.
 
