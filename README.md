@@ -1,106 +1,176 @@
-# 3DTilesNederland — fase 1
+# 3DTilesNederland
 
-**Status:** proof of concept afgerond op 14 december 2026. Worker v0.2.0; API-pad v1. Auteur/project: André Mulder / 3DTilesNederland.
+**Auteur:** André Mulder
+**Website:** https://3dtilesnederland.nl
+**Status:** In ontwikkeling
+**Laatste actualisatie:** 17 december 2026
 
-## Doel en architectuur
+## Doel
 
-Commerciële levering van 3D Tiles vanuit private opslag, met individuele klantrechten. Geen wijzigingen aan de bestaande PHP/MariaDB-backend van 3DCityTour in deze fase.
+3DTilesNederland is een dataplatform en kenniscentrum voor de distributie en toepassing van 3D-geografische datasets op basis van de OGC 3D Tiles-standaard.
+
+Het platform biedt ontwikkelaars, organisaties en andere gebruikers toegang tot 3D Tiles-datasets via een beveiligde API en een abonnementsmodel.
+
+## Ecosysteem
+
+3DTilesNederland maakt deel uit van een breder geografisch ecosysteem.
+
+| Platform | Functie |
+|---|---|
+| 3dtilesnederland.nl | Data, distributie en kenniscentrum |
+| 3dcitytour.nl | Interactieve 3D-visualisatie en Digital Twins |
+| zonpotentie.nl | Analyse en toepassing van geografische data |
+| bouwpotentie.nl | Toekomstige toepassing |
+| groenpotentie.nl | Toekomstige toepassing |
+
+De platformen kunnen samenwerken, maar behouden hun eigen applicatiearchitectuur en verantwoordelijkheden.
+
+## Architectuur
+
+Het platform bestaat uit de volgende technische componenten:
+
+- PHP-backend voor authenticatie, accountbeheer, abonnementen en API-keybeheer.
+- MariaDB als centrale bron van waarheid.
+- Cloudflare Workers voor beveiligde toegang tot 3D Tiles.
+- Cloudflare Workers KV voor gedistribueerde autorisatie.
+- Cloudflare R2 voor private datasetopslag.
+- Stripe voor toekomstige abonnementsbetalingen.
+- Een toekomstig klantportaal voor selfservice en gebruiksstatistieken.
 
 ```mermaid
-flowchart LR
-    A[3DCityTour] --> W[Cloudflare Worker]
-    B[Cesium] --> W
-    W --> K[Workers KV: key hash en rechten]
-    W --> R[Private R2: tiles]
+flowchart TD
+    U[Gebruiker] --> P[Website en klantportaal]
+    P --> B[PHP Backend]
+    B --> D[MariaDB]
+    B -. Toekomstig .-> S[Stripe]
+    B -. Toekomstige synchronisatie .-> K[Workers KV]
+    C[3D Tiles Clients] --> W[Cloudflare Worker]
+    W --> K
+    W --> R[Private R2 Storage]
 ```
 
-De Worker controleert Origin, keyformaat, SHA-256-hash, actieve status, toegestane origins, vervaldatum en datasetrechten voordat R2 wordt benaderd. Relatieve tile-URI's behouden de API-key in het pad.
+De levering van 3D Tiles vindt plaats via Cloudflare, zonder een MariaDB-query voor ieder tile-request.
 
-## Cloudflare-configuratie
+De bestaande productieomgeving van 3DCityTour blijft onafhankelijk.
 
-| Onderdeel | Testconfiguratie |
+## Datasets
+
+Het initiële aanbod bestaat uit vier landsdekkende datasets.
+
+| Dataset | Datasetcode |
 |---|---|
-| Worker | `3dtilesnederland-api-test` |
-| Custom domain | `api-test.3dtiles.nl` |
-| workers.dev en preview URL | Uitgeschakeld |
-| R2 bucket | `3dtilesnederland-test` |
-| R2 storage | Standard, Automatic Western Europe, public access disabled |
-| R2 binding | `TILESETS_BUCKET` |
-| KV namespace | `3dtilesnederland-api-keys-test` (Standard) |
-| KV binding | `API_KEYS` |
-| Oude secret | `TEST_API_KEY` verwijderd |
-| Observability | Logs aan, invocation logs uit, traces uit |
+| Gebouwen | `buildings_nl` |
+| Bomen | `trees_nl` |
+| Lichtmasten | `streetlights_nl` |
+| Bossen | `forests_nl` |
 
-Bestaande `data.3dtiles.nl` en 3DCityTour-buckets blijven ongemoeid. Toekomstig productiedomein: `api.3dtiles.nl`; toekomstige bucket: `3dtilesnederland-prod`. Niet ingericht in fase 1.
+De database ondersteunt datasetversies, publicatiestatussen, opslaglocaties en abonnementsrechten.
 
-## Herinstallatie
+De datasets zijn nog niet commercieel gepubliceerd via het nieuwe platform.
 
-1. Maak de private R2-bucket aan en upload de Ommoord-dataset met behoud van paden: `ommoord/tileset.json`, `ommoord/content/`, `ommoord/subtrees/`.
-2. Maak de KV-namespace en Worker aan. Plaats `worker.js` als ES-module in de Worker-editor. Voeg beide bindings toe en deploy.
-3. Voeg het custom domain toe binnen de Cloudflare-zone `3dtiles.nl`. Schakel workers.dev en preview URL uit. Controleer observability-instellingen; log geen URL's of keys.
-4. Maak twee afzonderlijke klantregistraties zoals hieronder. Test voordat je verdere wijzigingen uitvoert.
+## Abonnementen
 
-## Klantregistratie
+Het initiële abonnementsmodel:
 
-Genereer per klant 16 cryptografisch willekeurige bytes, base64url zonder padding (22 tekens). Bewaar de ruwe key veilig; plaats alleen de hash als KV Key.
+| Abonnement | Prijs per maand | API-toegang |
+|---|---:|---|
+| FREE | € 0,00 | Nee |
+| DATA | € 5,00 | Ja |
 
-```bash
-API_KEY=$(openssl rand -base64 16 | tr '+/' '-_' | tr -d '=\n')
-printf '%s' "$API_KEY" | shasum -a 256 | awk '{print $1}'
-```
+Het DATA-abonnement is voorbereid voor toegang tot alle vier datasets.
 
-In Workers KV → namespace → KV Pairs: Key = bovenstaande SHA-256-hash (64 lowercase hex tekens); Value = JSON. Gebruik `kv-example.json` voor klant 2. Voor klant 1 gebruik je user_id 1, name `3DCityTour API Test`, active true, allowed_datasets `["ommoord"]`, expires_at null en origins:
+De database ondersteunt meerdere abonnementstypen, datasetrechten, API-keylimieten en toegestane origins.
 
-```json
-["https://sandcastle.cesium.com", "https://3dcitytour.nl", "https://test.3dcitytour.nl", "http://localhost:5173"]
-```
+Betalingen, definitieve gebruikslimieten en commerciële activering worden in latere ontwikkelfasen gerealiseerd.
 
-`expires_at` is null of een ISO 8601 UTC-tijdstip. Een ongeldige datum wordt geweigerd. `active` moet boolean true zijn. Origins worden exact vergeleken, inclusief schema en poort. Geen wildcard.
+## Omgevingen
 
-## API-contract
+Het platform maakt onderscheid tussen LOCAL, TEST en PROD.
 
-`https://api-test.3dtiles.nl/v1/<API_KEY>/<dataset>/<bestand>`
+| Onderdeel | LOCAL | TEST | PROD |
+|---|---|---|---|
+| Website | localhost | test.3dtilesnederland.nl | 3dtilesnederland.nl |
+| Database | `u310942610_3dtiles_local` | `u310942610_3dtiles_test` | `u310942610_3dtiles_prod` |
+| Tiles API | Test API | api-test.3dtiles.nl | api.3dtiles.nl |
+| R2-opslag | Test bucket | 3dtilesnederland-test | 3dtilesnederland-prod |
 
-GET, HEAD en OPTIONS ondersteund. 200 bij succes, 204 bij toegestane OPTIONS, 400 ongeldig pad, 401 ongeldige/inactieve key, 403 ontbrekende of verboden origin/dataset/verlopen key, 404 ontbrekend object, 405 verboden methode, 500 interne fout. Bij vroege autorisatiefouten ontbreken CORS-headers; browsers kunnen daarom een CORS-fout tonen in plaats van de HTTP-status. Range staat in de CORS-headers maar byte-range responses zijn nog niet geïmplementeerd.
+LOCAL is de actieve ontwikkelomgeving. De Cloudflare TEST-infrastructuur is beschikbaar. De volledige TEST- en PROD-omgevingen moeten nog worden ingericht en gevalideerd.
 
-## Testprocedure
+Omgevingen gebruiken afzonderlijke configuratiebestanden, databasegegevens en authenticatiesessies.
 
-Kopieer `.env.example` naar `.env`, vul beide keys in en voer `chmod 600 .env` uit. Gebruik geen VITE_-prefix. Voer `bash test-api.sh` uit. Het script doet uitsluitend leesrequests en toont statuscodes, geen keys. Beide registraties moeten actief en niet verlopen zijn. De test verwacht de hierboven beschreven rechten en datasetstructuur.
+## Ontwikkelfasen
 
-Handmatige test: wijzig alleen klant 2 naar active false; verwacht 401 bij toegestane origin. Herstel true; verwacht 200. Zet expires_at op een datum in het verleden; verwacht 403 `API key expired`. Herstel null en controleer opnieuw 200. KV-propagatie kan circa 60 seconden of langer duren; geen harde bovengrens.
+| Fase | Onderdeel | Status |
+|---|---|---|
+| 1 | Cloudflare-infrastructuur | Afgerond |
+| 2 | Database foundation | Afgerond |
+| 3 | Authenticatie en beveiliging | In uitvoering |
+| 4 | API-key management | Gepland |
+| 5 | Abonnementen en Stripe | Gepland |
+| 6 | Gebruiksstatistieken en monitoring | Gepland |
+| 7 | Website en klantportaal | Gepland |
+| 8 | Datasetpublicatie | Gepland |
+| 9 | Deployment en productie | Gepland |
 
-### 3DCityTour
+## Authenticatie en beveiliging
 
-Voeg een 3D Tiles-laag toe met URL `https://api-test.3dtiles.nl/v1/<KEY_1>/ommoord/tileset.json`. Gebruik localhost:5173. Controleer JSON, GLB en subtree requests in Network. Key 2 moet hier geweigerd worden.
+De volgende functionaliteit is geïmplementeerd en getest in LOCAL:
 
-### Cesium Sandcastle
+- Gebruikersregistratie.
+- Automatische provisioning van persoonlijke accounts.
+- E-mailverificatie.
+- Opnieuw versturen van verificatie-e-mails.
+- Inloggen en uitloggen.
+- Sessiebeheer en sessietime-outs.
+- CSRF-bescherming.
+- Wachtwoordherstel.
+- Sessie-invalidatie bij wachtwoordwijzigingen.
+- Google OAuth 2.0 en OpenID Connect.
+- Expliciete Google-accountkoppeling.
+- Auditregistratie.
+- Atomaire database-backed rate limiting.
 
-Open https://sandcastle.cesium.com/ en voer uit (vervang placeholder lokaal):
+De definitieve geïntegreerde beveiligingscontrole is nog in uitvoering.
 
-```js
-const viewer = new Cesium.Viewer('cesiumContainer');
-const tileset = await Cesium.Cesium3DTileset.fromUrl('https://api-test.3dtiles.nl/v1/<KEY_2>/ommoord/tileset.json');
-viewer.scene.primitives.add(tileset);
-await viewer.zoomTo(tileset);
-```
+## Testresultaten
 
-Publiceer of deel geen voorbeeld met echte keys.
+Laatste validatie: 17 december 2026.
 
-## Vastgelegde resultaten (14 december 2026)
+| Onderdeel | Resultaat |
+|---|---|
+| Authenticatie-regressietests | 112/112 geslaagd |
+| Rate-limit concurrencytests | 3/3 geslaagd |
+| HTTP rate-limitblokkades | 9/9 geslaagd |
+| PHP-syntaxcontrole | Geslaagd |
+| Git diff whitespacecontrole | Geslaagd |
 
-Door André uitgevoerd en bevestigd: klant 2 toegestane origin 200, verboden origin 403, verboden dataset 403; klant 1 200; blokkeren 401, heractiveren 200, verlopen 403. Beide viewers tonen Ommoord; klant 2 wordt geweigerd in 3DCityTour localhost. Na verwijdering van de oude secret blijft Ommoord zichtbaar. De aanvullende smoke-testgevallen in dit pakket zijn niet opnieuw live uitgevoerd bij het samenstellen van dit archief.
+De concurrencytest gebruikt twintig onafhankelijke PHP-processen met een limiet van vijf requests binnen zestig seconden.
 
-## Beperkingen en vervolg
+Bij alle drie uitvoeringen zijn exact vijf requests toegestaan, vijftien requests geblokkeerd en vijf pogingen geregistreerd.
 
-- Browserkeys zijn zichtbaar en Origin kan buiten de browser worden nagebootst. Hashing beschermt opgeslagen keys, niet de key in de URL. Vermijd URL-logging en roteer gelekte keys.
-- KV is eventually consistent; blokkering is niet onmiddellijk. Reeds gedownloade data kan niet worden teruggenomen.
-- Geen edge caching, rate limiting, quota, byte ranges of gebruiksstatistieken in deze versie. `Cache-Control: no-store` is bewust gekozen voor de POC.
-- Voor productie: test padnormalisatie, metadata/headers, preflight, foutafhandeling, belasting en kosten; bepaal abuse controls en cachebeleid met autorisatie vóór cache-hit.
-- Fase 2: MariaDB als bron van waarheid, PHP genereert keys en synchroniseert hashes en rechten via een beperkt Cloudflare API-token. Geen databasequery per tile. Voorzie retries/outbox en reconciliatie.
-- Daarna: klantportaal, quota/statistieken, website, abonnementen en aparte productieomgeving.
+De Google callback-rate-limitblokkade is getest met vooraf aangemaakte auditrecords. De volledige OAuth-beveiligingscontrole en validatie van TEST en PROD staan nog open.
 
-## Archief en rollback
+## Technische documentatie
 
-De Worker-broncode is een functioneel getrouwe reconstructie van de besproken v0.2.0, met opmaak en Engelse comments; niet rechtstreeks geëxporteerd uit Cloudflare. Vergelijk met de actieve deployment voordat je opnieuw deployt. Bij rollback naar v0.1.0 is de oude secret opnieuw nodig. Deze ZIP bevat geen echte keys, tokens, datasets of v0.1.0-broncode.
+| Document | Onderwerp | Status |
+|---|---|---|
+| [01-cloudflare-infrastructure.md](docs/01-cloudflare-infrastructure.md) | Cloudflare-infrastructuur en proof of concept | Beschikbaar |
+| [02-database-foundation.md](docs/02-database-foundation.md) | Databasearchitectuur, migraties en seeds | Beschikbaar |
+| [03-authentication.md](docs/03-authentication.md) | Authenticatie, sessies en beveiliging | Beschikbaar |
+| 04-api-key-management.md | API-keys en Cloudflare-synchronisatie | Gepland |
+| 05-subscriptions.md | Abonnementen en Stripe | Gepland |
+| 06-usage-statistics.md | Gebruiksstatistieken en monitoring | Gepland |
+| 07-customer-portal.md | Website en klantportaal | Gepland |
+| 08-dataset-publication.md | Datasetpublicatie en versiebeheer | Gepland |
+| 09-deployment.md | Deployment en productiebeheer | Gepland |
 
-Documentatie: https://developers.cloudflare.com/kv/concepts/how-kv-works/ en https://developers.cloudflare.com/r2/api/workers/workers-api-reference/.
+## Ontwikkelprincipes
+
+- Security by design.
+- Gescheiden ontwikkel-, test- en productieomgevingen.
+- Geen wachtwoorden, API-keys of secrets in Git.
+- Databasewijzigingen via versiebeheerste migraties.
+- Geautomatiseerde regressietests.
+- Expliciete controle van gebruikersrechten.
+- Onafhankelijke distributie van 3D Tiles via Cloudflare.
+- Geen ongecontroleerde wijzigingen aan bestaande productie

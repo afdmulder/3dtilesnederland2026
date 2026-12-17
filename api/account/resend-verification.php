@@ -14,8 +14,7 @@ try {
         ApiResponse::error('RESEND_UNAVAILABLE','Verification resend is not available yet.',503);
     }
     $pdo = database_pdo();
-    RateLimiter::enforce('auth.verification_resend_attempt',5,3600,$pdo);
-    AuditLog::write(eventType: 'auth.verification_resend_attempt', pdo: $pdo);
+    RateLimiter::enforceAndRegister('auth.verification_resend_attempt', 5, 3600, $pdo);
     $input = ApiRequest::json();
     $result = null;
     $pdo->beginTransaction();

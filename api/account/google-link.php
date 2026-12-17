@@ -12,8 +12,13 @@ try {
     ApiRequest::requireMethod('POST'); CsrfProtection::requireValid();
     $pdo=database_pdo(); $u=AuthSession::current($pdo);
     if (!$u) ApiResponse::error('UNAUTHENTICATED','Authentication required.',401);
-    RateLimiter::enforce('auth.google_link_attempt',5,900,$pdo);
-    AuditLog::write(eventType:'auth.google_link_attempt',userId:(int)$u['id'],pdo:$pdo);
+    RateLimiter::enforceAndRegister(
+        'auth.google_link_attempt',
+        5,
+        900,
+        $pdo,
+        (int) $u['id']
+    );
     $input=ApiRequest::json(); $password=$input['password']??null;
     $s=$pdo->prepare("SELECT password_hash FROM users WHERE id=? AND status='active' AND session_version=? AND EXISTS (SELECT 1 FROM user_identities WHERE user_id=users.id AND provider='local')");
     $s->execute([$u['id'],$u['session_version']]); $hash=$s->fetchColumn();

@@ -10,8 +10,7 @@ try {
     CsrfProtection::requireValid();
     if (getenv('APP_ENV')!=='local' || PHP_SAPI!=='cli-server') ApiResponse::error('LOGIN_UNAVAILABLE','Login is not available yet.',503);
     $pdo=database_pdo();
-    RateLimiter::enforce('auth.login_attempt',10,900,$pdo);
-    AuditLog::write(eventType:'auth.login_attempt',pdo:$pdo);
+    RateLimiter::enforceAndRegister('auth.login_attempt', 10, 900, $pdo);
     $input=ApiRequest::json();
     $pdo->beginTransaction();
     try {

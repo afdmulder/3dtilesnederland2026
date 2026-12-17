@@ -23,8 +23,7 @@ try {
     if (!CsrfProtection::validate(is_string($_POST['csrf']??null)?$_POST['csrf']:null)) ApiResponse::error('INVALID_CSRF_TOKEN','Invalid CSRF token.',403);
     $pdo=database_pdo();
     if (AuthSession::current($pdo)) ApiResponse::error('ALREADY_AUTHENTICATED','Log out before signing in.',409);
-    RateLimiter::enforce('auth.google_start',10,900,$pdo);
-    AuditLog::write(eventType:'auth.google_start',pdo:$pdo);
+    RateLimiter::enforceAndRegister('auth.google_start', 10, 900, $pdo);
     $url = GoogleOAuthService::begin($config, ['mode' => 'login']);
 
     session_write_close();

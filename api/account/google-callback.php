@@ -13,8 +13,8 @@ try {
     $tx=GoogleOAuthService::consume($_GET['state']??null);
     $code=$_GET['code']??null;
     if (isset($_GET['error'])||!is_string($code)||$code===''||strlen($code)>4096) throw new DomainException('Authorization failed.');
-    $pdo=database_pdo(); RateLimiter::enforce('auth.google_callback_attempt',10,900,$pdo);
-    AuditLog::write(eventType:'auth.google_callback_attempt',pdo:$pdo);
+    $pdo = database_pdo();
+    RateLimiter::enforceAndRegister('auth.google_callback_attempt', 10, 900, $pdo);
     $context=$tx['context']; $current=AuthSession::current($pdo); $link=null;
     if ($context['mode']==='link') {
         if (!$current||(int)$current['id']!==$context['id']||(string)$current['session_version']!==$context['session_version']) throw new DomainException('Session changed.');

@@ -14,8 +14,7 @@ try {
         ApiResponse::error('RESET_UNAVAILABLE','Password reset is not available yet.',503);
     }
     $pdo = database_pdo();
-    RateLimiter::enforce('auth.password_reset_request_attempt',5,3600,$pdo);
-    AuditLog::write(eventType: 'auth.password_reset_request_attempt', pdo: $pdo);
+    RateLimiter::enforceAndRegister('auth.password_reset_request_attempt', 5, 3600, $pdo);
     $input = ApiRequest::json();
     $result = null;
     $pdo->beginTransaction();

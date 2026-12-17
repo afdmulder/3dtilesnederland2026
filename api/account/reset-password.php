@@ -44,8 +44,7 @@ JS;
     CsrfProtection::requireValid();
     session_write_close();
     $pdo = database_pdo();
-    RateLimiter::enforce('auth.password_reset_attempt',10,900,$pdo);
-    AuditLog::write(eventType:'auth.password_reset_attempt',pdo:$pdo);
+    RateLimiter::enforceAndRegister('auth.password_reset_attempt', 10, 900, $pdo);
     $input = ApiRequest::json();
     $pdo->beginTransaction();
     try {

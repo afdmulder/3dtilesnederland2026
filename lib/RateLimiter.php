@@ -12,6 +12,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/ApiRequest.php';
 require_once __DIR__ . '/ApiResponse.php';
+require_once __DIR__ . '/AuditLog.php';
 
 
 final class RateLimiter
@@ -142,27 +143,186 @@ final class RateLimiter
         ) >= $maxAttempts;
     }
 
-
     /************************************************************************
      *
-     * Enforce rate limit for current request
+     * Atomically check and register a rate-limited request
      *
      ************************************************************************/
 
-    public static function enforce(
+    public static function tryRegisterAttempt(
         string $eventType,
         int $maxAttempts,
         int $windowSeconds,
-        ?PDO $pdo = null
-    ): void {
+        ?PDO $pdo = null,
+        ?int $userId = null
+    ): bool {
 
         //--------------------------------------------------
-        // Resolve client IP address
+        // Validate parameters
         //--------------------------------------------------
+
+        if (
+            !preg_match('/^[a-z][a-z0-9_.]{0,99}$/D', $eventType) ||
+            $maxAttempts <= 0 ||
+            $windowSeconds <= 0
+        ) {
+            throw new InvalidArgumentException(
+                'Invalid rate limit parameters.'
+            );
+        }
 
         $ipAddress = ApiRequest::clientIp();
 
         if ($ipAddress === null) {
+            throw new InvalidArgumentException(
+                'Invalid client IP address.'
+            );
+        }
+
+        //--------------------------------------------------
+        // Resolve database connection
+        //--------------------------------------------------
+
+        $pdo ??= database_pdo();
+
+        if ($pdo->inTransaction()) {
+            throw new LogicException(
+                'Rate limiting requires an independent transaction.'
+            );
+        }
+
+        $database = (string) $pdo
+            ->query('SELECT DATABASE()')
+            ->fetchColumn();
+
+        if ($database === '') {
+            throw new RuntimeException(
+                'Unable to identify database.'
+            );
+        }
+
+        //--------------------------------------------------
+        // Generate database-specific advisory lock name
+        //--------------------------------------------------
+
+        $lockName = '3dt:rl:' . substr(
+            hash(
+                'sha256',
+                $database . '|' .
+                $eventType . '|' .
+                $ipAddress
+            ),
+            0,
+            56
+        );
+
+        //--------------------------------------------------
+        // Acquire advisory lock
+        //--------------------------------------------------
+
+        $statement = $pdo->prepare(
+            'SELECT GET_LOCK(:lock_name, 5)'
+        );
+
+        $statement->execute([
+            'lock_name' => $lockName
+        ]);
+
+        if ((string) $statement->fetchColumn() !== '1') {
+            throw new RuntimeException(
+                'Unable to acquire rate limit lock.'
+            );
+        }
+
+        try {
+
+            //--------------------------------------------------
+            // Check rate limit
+            //--------------------------------------------------
+
+            $pdo->beginTransaction();
+
+            if (
+                self::isLimited(
+                    $eventType,
+                    $ipAddress,
+                    $maxAttempts,
+                    $windowSeconds,
+                    $pdo
+                )
+            ) {
+                $pdo->rollBack();
+
+                return false;
+            }
+
+            //--------------------------------------------------
+            // Register attempt
+            //--------------------------------------------------
+
+            AuditLog::write(
+                eventType: $eventType,
+                userId: $userId,
+                pdo: $pdo
+            );
+
+            //--------------------------------------------------
+            // Commit before releasing advisory lock
+            //--------------------------------------------------
+
+            $pdo->commit();
+
+            return true;
+
+        } catch (Throwable $e) {
+
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+
+            throw $e;
+
+        } finally {
+
+            //--------------------------------------------------
+            // Always release advisory lock
+            //--------------------------------------------------
+
+            $statement = $pdo->prepare(
+                'SELECT RELEASE_LOCK(:lock_name)'
+            );
+
+            $statement->execute([
+                'lock_name' => $lockName
+            ]);
+
+            if ((string) $statement->fetchColumn() !== '1') {
+                throw new RuntimeException(
+                    'Unable to release rate limit lock.'
+                );
+            }
+        }
+    }
+
+    /************************************************************************
+     *
+     * Enforce rate limit and register request atomically
+     *
+     ************************************************************************/
+
+    public static function enforceAndRegister(
+        string $eventType,
+        int $maxAttempts,
+        int $windowSeconds,
+        ?PDO $pdo = null,
+        ?int $userId = null
+    ): void {
+
+        //--------------------------------------------------
+        // Validate client IP address
+        //--------------------------------------------------
+
+        if (ApiRequest::clientIp() === null) {
 
             ApiResponse::error(
                 'INVALID_CLIENT_IP',
@@ -171,18 +331,17 @@ final class RateLimiter
             );
         }
 
-
         //--------------------------------------------------
-        // Check rate limit
+        // Atomically check and register attempt
         //--------------------------------------------------
 
         if (
-            self::isLimited(
+            !self::tryRegisterAttempt(
                 $eventType,
-                $ipAddress,
                 $maxAttempts,
                 $windowSeconds,
-                $pdo
+                $pdo,
+                $userId
             )
         ) {
 
@@ -197,4 +356,5 @@ final class RateLimiter
             );
         }
     }
+
 }

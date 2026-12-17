@@ -14,8 +14,7 @@ try {
         ApiResponse::error('REGISTRATION_UNAVAILABLE','Registration is not available yet.',503);
     }
     $pdo = database_pdo();
-    RateLimiter::enforce('auth.registration_attempt',5,3600,$pdo);
-    AuditLog::write(eventType: 'auth.registration_attempt', pdo: $pdo);
+    RateLimiter::enforceAndRegister('auth.registration_attempt', 5, 3600, $pdo);
     $input = ApiRequest::json();
     $result = null;
     $pdo->beginTransaction();

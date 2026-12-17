@@ -41,8 +41,7 @@ JS;
     CsrfProtection::requireValid();
     session_write_close();
     $pdo = database_pdo();
-    RateLimiter::enforce('auth.verification_attempt',20,3600,$pdo);
-    AuditLog::write(eventType:'auth.verification_attempt',pdo:$pdo);
+    RateLimiter::enforceAndRegister('auth.verification_attempt', 20, 3600, $pdo);
     $input = ApiRequest::json();
     $pdo->beginTransaction();
     try {

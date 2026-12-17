@@ -1,0 +1,714 @@
+# 3DTilesNederland — Fase 3: Authenticatie en beveiliging
+
+**Status:** Geïmplementeerd in LOCAL; geïntegreerde beveiligingscontrole in uitvoering
+**Auteur:** André Mulder
+**Laatste actualisatie:** 17 december 2026
+
+## 1. Doel
+
+De authenticatielaag verzorgt veilige toegang tot het platform, gebruikersregistratie, accountprovisioning, sessiebeheer, wachtwoordherstel en externe authenticatie.
+
+De implementatie is onafhankelijk van het bestaande authenticatiemechanisme van 3DCityTour.
+
+De authenticatielaag vormt de basis voor het toekomstige klantportaal, abonnementenbeheer en API-keybeheer.
+
+## 2. Technische architectuur
+
+- PHP 8.3.
+- MariaDB.
+- PDO met prepared statements.
+- Composer voor dependency management.
+- PHPMailer voor transactionele e-mails.
+- Google API Client voor Google OAuth 2.0 en OpenID Connect.
+- Server-side PHP-sessies.
+- JSON-gebaseerde API-endpoints.
+- Database-backed auditregistratie en rate limiting.
+
+```mermaid
+flowchart TD
+    U[Gebruiker] --> A[Account API]
+    A --> C[CSRF Protection]
+    A --> R[Rate Limiter]
+    A --> S[Authentication Services]
+    S --> D[MariaDB]
+    S --> M[Mail Service]
+    S --> G[Google OAuth]
+    S --> P[PHP Session]
+    R --> D
+```
+
+## 3. API-endpoints
+
+De authenticatie-endpoints bevinden zich in `api/account/`.
+
+| Endpoint | Methode | Functie |
+|---|---|---|
+| `csrf.php` | GET | CSRF-token verkrijgen |
+| `register.php` | POST | Gebruikersregistratie |
+| `verify-email.php` | GET, POST | E-mailverificatie |
+| `resend-verification.php` | POST | Nieuwe verificatie-e-mail aanvragen |
+| `login.php` | POST | Lokale authenticatie |
+| `logout.php` | POST | Sessie beëindigen |
+| `me.php` | GET | Actuele geauthenticeerde gebruiker |
+| `forgot-password.php` | POST | Wachtwoordherstel aanvragen |
+| `reset-password.php` | GET, POST | Nieuw wachtwoord instellen |
+| `google-login.php` | GET, POST | Google-authenticatie starten |
+| `google-callback.php` | GET | Google OAuth-response verwerken |
+| `google-link.php` | POST | Google-identiteit koppelen |
+
+De tijdelijke HTML-formulieren voor verificatie, wachtwoordherstel en Google-authenticatie worden later geïntegreerd in het klantportaal.
+
+### 3.1 API-responses
+
+Succesvolle JSON-responses volgen de structuur:
+
+```json
+{
+  "ok": true,
+  "data": {}
+}
+```
+
+Foutresponses volgen de structuur:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "Error message."
+  }
+}
+```
+
+De API gebruikt passende HTTP-statuscodes, waaronder 200, 202, 303, 400, 401, 403, 405, 409, 413, 415, 429, 500 en 503.
+
+Interne foutdetails worden niet teruggegeven aan de gebruiker.
+
+## 4. Gebruikersregistratie
+
+Nieuwe gebruikers kunnen zich registreren met een e-mailadres en wachtwoord.
+
+### Wachtwoordbeleid
+
+- Minimaal twaalf tekens.
+- Maximaal 72 UTF-8-bytes vanwege bcrypt.
+- Veilige wachtwoordhashing.
+- Geen permanente opslag van onversleutelde wachtwoorden.
+- Automatische rehashing tijdens login wanneer nodig.
+
+### Accountprovisioning
+
+Bij registratie worden binnen een samenhangende databasetransactie aangemaakt:
+
+- Gebruiker met status `pending`.
+- Lokale authenticatie-identiteit.
+- Persoonlijk account.
+- Accountlidmaatschap met rol `owner`.
+- FREE-abonnement.
+- E-mailverificatietoken.
+- Relevante auditrecords.
+
+De gebruiker krijgt pas toegang nadat het e-mailadres succesvol is geverifieerd.
+
+## 5. E-mailverificatie
+
+E-mailverificatie maakt gebruik van cryptografisch willekeurige tokens.
+
+| Eigenschap | Configuratie |
+|---|---|
+| Tokenentropie | 256 bits |
+| Permanente opslag | SHA-256-hash |
+| Geldigheidsduur | 24 uur |
+| Hergebruik | Niet toegestaan |
+
+Een succesvolle verificatie:
+
+- Controleert de geldigheid van het token.
+- Controleert de gebruikersstatus.
+- Markeert het token als gebruikt.
+- Registreert het verificatietijdstip.
+- Activeert de gebruiker.
+- Registreert een audit-event.
+
+E-mailverificatie leidt niet automatisch tot een geauthenticeerde sessie.
+
+### Opnieuw versturen
+
+Gebruikers kunnen een nieuwe verificatie-e-mail aanvragen.
+
+De implementatie ondersteunt:
+
+- Cooldown tussen aanvragen.
+- Rate limiting.
+- Ongeldig maken van eerdere verificatietokens.
+- Generieke responses om accountenumeratie te beperken.
+- Geen nieuwe verificatietokens voor actieve of gesuspendeerde gebruikers.
+
+## 6. Transactionele e-mails
+
+Transactionele e-mails worden verzonden via PHPMailer en SMTP.
+
+De mailservice ondersteunt:
+
+- HTML- en plain-textberichten.
+- Nederlandstalige en Engelstalige templates.
+- UTF-8.
+- SMTP-authenticatie.
+- TLS-certificaatvalidatie.
+- SMTPS en STARTTLS.
+- Configureerbare verbindingstime-outs.
+
+De SMTP-configuratie wordt via omgevingsvariabelen geladen.
+
+SMTP-wachtwoorden worden niet opgeslagen in Git.
+
+Geïmplementeerde e-mailtypen:
+
+- E-mailverificatie.
+- Wachtwoordherstel.
+
+## 7. Lokale authenticatie
+
+Lokale authenticatie controleert:
+
+- E-mailadres.
+- Wachtwoordhash.
+- Gebruikersstatus.
+- E-mailverificatiestatus.
+- Rate limit.
+
+Onbekende gebruikers en onjuiste wachtwoorden krijgen dezelfde generieke foutmelding.
+
+Bij succesvolle authenticatie:
+
+- Wordt de sessie-ID vernieuwd.
+- Wordt het CSRF-token vernieuwd.
+- Wordt de actuele `session_version` opgeslagen in de sessie.
+- Worden loginstatistieken bijgewerkt.
+- Wordt een audit-event geregistreerd.
+
+## 8. Sessiebeheer
+
+Authenticatiesessies worden server-side beheerd met PHP-sessies.
+
+### 8.1 Sessieconfiguratie
+
+| Eigenschap | Configuratie |
+|---|---|
+| Idle timeout | 3.600 seconden |
+| Absolute timeout | 86.400 seconden |
+| Cookie HttpOnly | Ja |
+| Cookie SameSite | Lax |
+| Cookie Secure | Vereist buiten lokale HTTP-ontwikkeling |
+| Strict session mode | Ingeschakeld |
+| Session-ID in URL | Niet toegestaan |
+
+De omgevingen gebruiken afzonderlijke cookienamen:
+
+| Omgeving | Cookienaam |
+|---|---|
+| LOCAL | `3DTILESNL_LOCAL` |
+| TEST | `3DTILESNL_TEST` |
+| PROD | `3DTILESNL_PROD` |
+
+De daadwerkelijke isolatie van server-side sessieopslag moet nog worden gevalideerd tijdens deployment.
+
+### 8.2 Sessievalidatie
+
+Bij het ophalen van de actuele gebruiker worden gecontroleerd:
+
+- Aanwezigheid van authenticatiegegevens.
+- Idle timeout.
+- Absolute timeout.
+- Bestaan van de gebruiker.
+- Actieve gebruikersstatus.
+- E-mailverificatie.
+- Overeenkomst tussen de opgeslagen en actuele `session_version`.
+
+Een ongeldige sessie verliest zijn authenticatiegegevens.
+
+### 8.3 Sessie-invalidatie
+
+De database bevat het veld `users.session_version`.
+
+Bij het verhogen van deze waarde worden bestaande authenticatiesessies ongeldig zodra zij opnieuw worden gevalideerd.
+
+Deze functionaliteit wordt toegepast bij wachtwoordherstel.
+
+Aanvullende invalidatie bij accountsuspensie wordt gerealiseerd tijdens stap 62.3.
+
+Een sessie die tijdens een suspensie niet wordt gebruikt, mag na heractivering niet opnieuw geldig worden. Hiervoor is een permanente wijziging van de session version noodzakelijk.
+
+### 8.4 Uitloggen
+
+Uitloggen beëindigt de actuele sessie.
+
+De implementatie verwijdert:
+
+- Authenticatiegegevens.
+- CSRF-gegevens.
+- Server-side sessie.
+- Sessiecookies.
+
+Andere onafhankelijke sessies blijven bij een normale logout geldig.
+
+## 9. CSRF-bescherming
+
+De API gebruikt server-side CSRF-tokens voor muterende accountrequests.
+
+| Eigenschap | Configuratie |
+|---|---|
+| Tokenentropie | 256 bits |
+| Representatie | 64 hexadecimale tekens |
+| Opslag | Server-side sessie |
+| HTTP-header | `X-CSRF-Token` |
+
+De tijdelijke Google-loginpagina gebruikt een CSRF-token in het POST-formulier.
+
+CSRF-tokens worden vernieuwd bij relevante wijzigingen van de authenticatiestatus.
+
+Ontbrekende of ongeldige CSRF-tokens leiden tot HTTP 403 met foutcode `INVALID_CSRF_TOKEN`.
+
+## 10. Wachtwoordherstel
+
+Wachtwoordherstel bestaat uit twee stappen:
+
+1. Een wachtwoordherstelverzoek indienen.
+2. Een nieuw wachtwoord instellen met een geldig hersteltoken.
+
+### Tokenconfiguratie
+
+| Eigenschap | Configuratie |
+|---|---|
+| Tokenentropie | 256 bits |
+| Permanente opslag | SHA-256-hash |
+| Geldigheidsduur | 60 minuten |
+| Hergebruik | Niet toegestaan |
+
+De implementatie ondersteunt:
+
+- Generieke responses voor herstelverzoeken.
+- Cooldown en rate limiting.
+- Ongeldig maken van eerdere hersteltokens.
+- Controle van gebruikersstatus en lokale authenticatie.
+- Validatie van het nieuwe wachtwoord.
+- Transactionele verwerking.
+- Auditregistratie.
+
+Bij succesvol wachtwoordherstel wordt de `session_version` verhoogd. Hierdoor worden eerder uitgegeven authenticatiesessies ongeldig.
+
+De gebruiker wordt niet automatisch ingelogd.
+
+## 11. Google OAuth 2.0 en OpenID Connect
+
+Google-authenticatie gebruikt de server-side Authorization Code Flow met PKCE.
+
+```mermaid
+sequenceDiagram
+    participant U as Gebruiker
+    participant A as Account API
+    participant G as Google
+    participant D as MariaDB
+
+    U->>A: Start Google login
+    A->>A: Generate state, nonce and PKCE
+    A-->>U: Redirect to Google
+    U->>G: Authenticate
+    G-->>U: Authorization code
+    U->>A: OAuth callback
+    A->>A: Validate state
+    A->>G: Exchange authorization code
+    G-->>A: ID token
+    A->>A: Validate identity
+    A->>D: Resolve or provision user
+    A->>A: Establish session
+    A-->>U: Redirect
+```
+
+### 11.1 OAuth-beveiliging
+
+De implementatie gebruikt:
+
+- Cryptografisch willekeurige state.
+- Eenmalige OAuth-transacties.
+- Nonce-validatie.
+- PKCE met SHA-256.
+- Een OAuth-transactiegeldigheid van vijf minuten.
+- Server-side authorization code exchange.
+- Een vooraf geconfigureerde redirect URI.
+- Validatie van ID-tokenhandtekening.
+- Validatie van issuer en audience.
+- Validatie van vervaldatum.
+- Controle van de Google subject identifier.
+- Controle van `email_verified`.
+
+Google-clientsecrets worden uitsluitend server-side gebruikt.
+
+Google access tokens en ID-tokens worden niet permanent opgeslagen voor de huidige authenticatiefunctie.
+
+### 11.2 Nieuwe Google-gebruikers
+
+Bij succesvolle Google-authenticatie kan een nieuw gebruikersaccount worden aangemaakt.
+
+Hierbij worden aangemaakt:
+
+- Actieve gebruiker.
+- Google-identiteit.
+- Persoonlijk account.
+- Owner-lidmaatschap.
+- FREE-abonnement.
+
+Een Google-only gebruiker heeft geen lokaal wachtwoord.
+
+### 11.3 Bestaande gebruikers
+
+Terugkerende Google-gebruikers worden geïdentificeerd op basis van hun Google subject identifier.
+
+Een overeenkomend e-mailadres leidt niet automatisch tot koppeling met een bestaand lokaal account.
+
+### 11.4 Expliciete accountkoppeling
+
+Voor het koppelen van een Google-identiteit aan een bestaand lokaal account zijn vereist:
+
+- Een geldige geauthenticeerde sessie.
+- Een geldig CSRF-token.
+- Herbevestiging van het lokale wachtwoord.
+- Overeenkomst van het e-mailadres.
+- Een geldige OAuth-transactie.
+- Een ongewijzigde session version.
+- Een actieve gebruikersstatus.
+- Een Google-identiteit die niet aan een andere gebruiker gekoppeld is.
+
+De oorspronkelijke lokale authenticatiemethode blijft beschikbaar na een succesvolle koppeling.
+
+De positieve accountkoppeling is getest op serviceniveau. Een volledige interactieve koppeling met een tweede Google-account moet nog worden gevalideerd.
+
+### 11.5 Omgevingsconfiguratie
+
+Google-authenticatie is momenteel uitsluitend geactiveerd voor LOCAL.
+
+De lokale redirect URI is:
+
+```text
+http://127.0.0.1:8080/api/account/google-callback.php
+```
+
+Afzonderlijke OAuth-configuraties voor TEST en PROD zijn voorzien, maar nog niet operationeel gevalideerd.
+
+## 12. Auditregistratie
+
+Beveiligingsrelevante gebeurtenissen worden geregistreerd in `audit_log`.
+
+Een auditrecord kan bevatten:
+
+- Eventtype.
+- Gebruikers-ID.
+- Entiteitstype.
+- Entiteit-UUID.
+- IP-adres.
+- User agent.
+- Aanvullende metadata.
+- UTC-tijdstip.
+
+Voorbeelden van geregistreerde gebeurtenissen:
+
+- Registratiepogingen.
+- Gebruikersregistratie.
+- Accountprovisioning.
+- E-mailverificatie.
+- Loginpogingen.
+- Succesvolle authenticatie.
+- Logout.
+- Wachtwoordherstel.
+- Google-authenticatiepogingen.
+- Google-accountkoppeling.
+
+Wachtwoorden, ruwe tokens, authorization codes en clientsecrets mogen niet worden opgenomen in auditmetadata.
+
+Een definitief auditretentiebeleid moet nog worden vastgesteld.
+
+## 13. Atomaire rate limiting
+
+De authenticatie-endpoints gebruiken een atomaire database-backed rate limiter.
+
+De oorspronkelijke niet-atomaire implementatie is vervangen om te voorkomen dat gelijktijdige requests de ingestelde limiet kunnen overschrijden.
+
+### 13.1 Implementatie
+
+De implementatie bevindt zich in:
+
+```text
+lib/RateLimiter.php
+```
+
+Beschikbare methoden:
+
+| Methode | Functie |
+|---|---|
+| `countRecent()` | Recente auditrecords tellen |
+| `isLimited()` | Controleren of een limiet bereikt is |
+| `tryRegisterAttempt()` | Atomaire controle en registratie |
+| `enforceAndRegister()` | HTTP-rate limiting afdwingen |
+
+De oude niet-atomaire methode `enforce()` is verwijderd.
+
+### 13.2 Advisory locks
+
+De rate limiter gebruikt MariaDB advisory locks.
+
+De locknaam wordt afgeleid van:
+
+- Actieve databasenaam.
+- Eventtype.
+- IP-adres.
+
+Hierdoor gebruiken requests voor hetzelfde eventtype en IP-adres binnen dezelfde database dezelfde lock.
+
+De maximale wachttijd voor het verkrijgen van de lock bedraagt vijf seconden.
+
+```mermaid
+flowchart TD
+    A[Request] --> B[Acquire advisory lock]
+    B --> C[Begin transaction]
+    C --> D{Rate limit reached?}
+    D -- No --> E[Register attempt]
+    E --> F[Commit]
+    D -- Yes --> G[Rollback]
+    F --> H[Release lock]
+    G --> I[Release lock]
+    H --> J[Continue request]
+    I --> K[HTTP 429]
+```
+
+De auditregistratie wordt gecommit voordat de advisory lock wordt vrijgegeven.
+
+Bij fouten wordt een actieve transactie teruggedraaid. De implementatie probeert de lock altijd vrij te geven via een `finally`-blok.
+
+Database- of lockfouten leiden niet tot het toestaan van een request buiten de rate limiter.
+
+### 13.3 Rate limits
+
+| Endpoint | Eventtype | Maximum | Window |
+|---|---|---:|---:|
+| Registration | `auth.registration_attempt` | 5 | 3.600 sec |
+| Login | `auth.login_attempt` | 10 | 900 sec |
+| Email verification | `auth.verification_attempt` | 20 | 3.600 sec |
+| Resend verification | `auth.verification_resend_attempt` | 5 | 3.600 sec |
+| Forgot password | `auth.password_reset_request_attempt` | 5 | 3.600 sec |
+| Reset password | `auth.password_reset_attempt` | 10 | 900 sec |
+| Google login | `auth.google_start` | 10 | 900 sec |
+| Google callback | `auth.google_callback_attempt` | 10 | 900 sec |
+| Google link | `auth.google_link_attempt` | 5 | 900 sec |
+
+De rate limiter gebruikt een sliding window op basis van auditrecords.
+
+Geblokkeerde requests krijgen HTTP 429 met foutcode `RATE_LIMIT_EXCEEDED` en een `Retry-After`-header.
+
+De header bevat momenteel de volledige ingestelde windowduur, niet de exact resterende wachttijd.
+
+Geblokkeerde requests worden niet opnieuw als poging geregistreerd.
+
+### 13.4 Concurrencytest
+
+Het testscript bevindt zich in:
+
+```text
+scripts/test-rate-limiter-concurrency.php
+```
+
+Uitvoeren:
+
+```bash
+php scripts/test-rate-limiter-concurrency.php
+```
+
+Het script:
+
+- Controleert of de LOCAL-database actief is.
+- Genereert een unieke test-eventnaam.
+- Start twintig onafhankelijke PHP-processen.
+- Gebruikt afzonderlijke databaseverbindingen.
+- Hanteert een gemeenschappelijk starttijdstip.
+- Past een limiet van vijf requests binnen zestig seconden toe.
+- Controleert de resultaten en database-inhoud.
+- Verwijdert tijdelijke testrecords.
+
+Verwacht resultaat:
+
+```text
+Allowed:             5
+Blocked:             15
+Errors:              0
+Registered attempts: 5
+
+Concurrency test: OK
+Test records removed: 5
+```
+
+Op 17 december 2026 zijn drie uitvoeringen succesvol afgerond.
+
+### 13.5 Afbakening
+
+Deze rate limiter beschermt de PHP-authenticatie-endpoints.
+
+De Cloudflare Worker voor 3D Tiles-distributie heeft nog geen eigen rate limiting of quota-implementatie.
+
+## 14. Configuratie en lokale ontwikkeling
+
+Gevoelige configuratie wordt geladen via omgevingsvariabelen.
+
+Belangrijke configuratiegroepen:
+
+- Applicatieomgeving.
+- Databaseverbinding.
+- SMTP.
+- Google OAuth.
+- Tiles API.
+
+Het bestand `.env.example` bevat uitsluitend voorbeeldconfiguratie en placeholders.
+
+Lokale PHP-server starten:
+
+```bash
+php -S 127.0.0.1:8080 scripts/dev-router.php
+```
+
+De development router beperkt toegang tot expliciet toegestane API-routes.
+
+Deze router is niet bedoeld als productiewebserver.
+
+## 15. Geautomatiseerde tests
+
+De authenticatie bevat afzonderlijke regressietests.
+
+| Testscript | Controles |
+|---|---:|
+| `test-registration-service.php` | 14 |
+| `test-email-verification.php` | 10 |
+| `test-resend-verification.php` | 10 |
+| `test-login-service.php` | 11 |
+| `test-logout-service.php` | 10 |
+| `test-session-timeouts.php` | 9 |
+| `test-password-reset.php` | 20 |
+| `test-google-authentication.php` | 28 |
+| **Totaal** | **112** |
+
+Volledige regressietest uitvoeren vanuit de repository-root:
+
+```bash
+php scripts/test-registration-service.php &&
+php scripts/test-email-verification.php &&
+php scripts/test-resend-verification.php &&
+php scripts/test-login-service.php &&
+php scripts/test-logout-service.php &&
+php scripts/test-session-timeouts.php &&
+php scripts/test-password-reset.php &&
+php scripts/test-google-authentication.php &&
+php scripts/test-rate-limiter-concurrency.php
+```
+
+Deze tests zijn bedoeld voor LOCAL. Voer ze niet uit tegen productiegegevens.
+
+## 16. HTTP-integratietests
+
+De rate-limitblokkades zijn voor alle negen beveiligde authenticatie-endpoints gecontroleerd.
+
+| Endpoint | Resultaat |
+|---|---|
+| Registration | Geslaagd |
+| Login | Geslaagd |
+| Email verification | Geslaagd |
+| Resend verification | Geslaagd |
+| Forgot password | Geslaagd |
+| Reset password | Geslaagd |
+| Google login | Geslaagd |
+| Google callback | Geslaagd met vooraf aangemaakte auditrecords |
+| Google link | Geslaagd |
+
+Bij Google link is aanvullend gecontroleerd:
+
+- Vijf onjuiste wachtwoorden leiden tot HTTP 401.
+- De volgende twee requests leiden tot HTTP 429.
+- Exact vijf auditrecords worden geregistreerd.
+- De correcte gebruikers-ID wordt geregistreerd.
+- De bestaande authenticatiesessie blijft geldig.
+- Er wordt geen Google-identiteit toegevoegd.
+- De testsessie kan correct worden beëindigd.
+
+De Google callback-test valideert de rate-limitblokkade met een geldige tijdelijke OAuth-state en vooraf aangemaakte auditrecords. Er zijn daarbij geen tien daadwerkelijke Google-authenticaties uitgevoerd.
+
+## 17. Acceptatieresultaten
+
+Laatste validatie: 17 december 2026.
+
+| Onderdeel | Resultaat |
+|---|---|
+| Authenticatie-regressietests | 112/112 geslaagd |
+| Concurrencytests | 3/3 geslaagd |
+| HTTP rate-limitblokkades | 9/9 geslaagd |
+| PHP-syntaxcontrole | Geslaagd |
+| Git diff whitespacecontrole | Geslaagd |
+| Oude niet-atomaire rate limiter | Verwijderd |
+
+Alle resultaten hebben betrekking op LOCAL.
+
+## 18. Geïntegreerde beveiligingscontrole — stap 62
+
+| Stap | Onderwerp | Status |
+|---|---|---|
+| 62.1 | Geïntegreerd beveiligingsplan | Afgerond |
+| 62.2 | Atomaire rate limiting | Afgerond in LOCAL |
+| 62.3 | Sessie-invalidatie bij accountsuspensie | Open |
+| 62.4 | Token concurrency en transacties | Open |
+| 62.5 | Google OAuth-beveiliging | Open |
+| 62.6 | Omgevingsconfiguratie en isolatie | Open |
+| 62.7 | Geïntegreerde regressie- en beveiligingstests | Open |
+| 62.8 | Definitieve acceptatie en documentatie | Open |
+
+## 19. Bekende beperkingen en aandachtspunten
+
+### Sessiebeheer
+
+- Permanente invalidatie van alle bestaande sessies bij accountsuspensie moet nog worden geïmplementeerd.
+- Heractivering mag oude sessies niet opnieuw geldig maken.
+- Server-side sessie-isolatie tussen omgevingen moet worden gevalideerd.
+
+### Rate limiting
+
+- De huidige limieten zijn gebaseerd op eventtype en IP-adres.
+- Aanvullende accountgebonden bescherming tegen gedistribueerde aanvallen moet worden beoordeeld.
+- IPv6-adresnormalisatie moet worden beoordeeld.
+- Vertrouwde proxyconfiguratie en IP-adresdetectie moeten voor deployment worden gevalideerd.
+- Exceptions tijdens het vrijgeven van advisory locks kunnen de oorspronkelijke exception overschrijven.
+- De concurrencytest gebruikt een gezamenlijk starttijdstip, maar geen strikte worker readiness barrier.
+- De concurrencytest heeft geen expliciete maximale uitvoeringstijd per worker.
+
+### Google OAuth
+
+- Ongeldige OAuth-states worden afgewezen voordat de rate limiter wordt aangeroepen.
+- Een ongeldige state kan de bestaande OAuth-transactie ongeldig maken.
+- De betrouwbaarheid van Google-verificatie voor externe e-maildomeinen moet aanvullend worden beoordeeld.
+- Expliciete accountkoppeling moet nog volledig interactief worden gevalideerd.
+- OAuth-gegevens mogen niet terechtkomen in serverlogs of URL-logging.
+
+### Tokens en transacties
+
+- Gelijktijdige verificatie- en wachtwoordherstelverzoeken moeten aanvullend worden getest.
+- Locking, tokenconsumptie en gebruikersstatuswijzigingen moeten gezamenlijk worden beoordeeld.
+
+### Deployment
+
+- TEST en PROD zijn nog niet volledig ingericht en gevalideerd.
+- HTTPS- en cookieconfiguratie moeten worden gecontroleerd.
+- Omgevingsselectie mag niet afhankelijk zijn van manipuleerbare requestgegevens.
+- Gevoelige configuratiebestanden moeten buiten de publieke documentroot worden gehouden.
+- Auditretentie en operationele monitoring moeten worden ingericht.
+
+## 20. Vervolg
+
+Na afronding van de geïntegreerde beveiligingscontrole vormt de authenticatielaag de basis voor fase 4: API-keybeheer en Cloudflare-synchronisatie.
+
+Daarna volgen abonnementen, Stripe-integratie, gebruiksstatistieken, het klantportaal, datasetpublicatie en productie-deployment.
+
+De authenticatielaag wordt pas als productiegereed beschouwd nadat de resterende beveiligingscontroles en deploymentvalidaties succesvol zijn afgerond.
