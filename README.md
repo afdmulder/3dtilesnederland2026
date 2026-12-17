@@ -138,7 +138,8 @@ Laatste validatie: 17 december 2026.
 
 | Onderdeel | Resultaat |
 |---|---|
-| Authenticatie-regressietests | 112/112 geslaagd |
+| Authenticatie-regressietests | 134/134 geslaagd |
+| HTTP sessie-invalidatie | 9/9 geslaagd |
 | Rate-limit concurrencytests | 3/3 geslaagd |
 | HTTP rate-limitblokkades | 9/9 geslaagd |
 | PHP-syntaxcontrole | Geslaagd |

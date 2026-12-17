@@ -236,9 +236,28 @@ Bij het verhogen van deze waarde worden bestaande authenticatiesessies ongeldig 
 
 Deze functionaliteit wordt toegepast bij wachtwoordherstel.
 
-Aanvullende invalidatie bij accountsuspensie wordt gerealiseerd tijdens stap 62.3.
+Permanente sessie-invalidatie bij gebruikerssuspensie is geïmplementeerd tijdens stap 62.3.
 
-Een sessie die tijdens een suspensie niet wordt gebruikt, mag na heractivering niet opnieuw geldig worden. Hiervoor is een permanente wijziging van de session version noodzakelijk.
+Hiervoor is `lib/UserStatusService.php` geïntroduceerd.
+
+De service ondersteunt twee statuswijzigingen:
+
+| Methode | Statuswijziging | Session version |
+|---|---|---|
+| `UserStatusService::suspend()` | active → suspended | Verhoogd met 1 |
+| `UserStatusService::reactivate()` | suspended → active | Ongewijzigd |
+
+Beide methoden vereisen een actieve databasetransactie. De betreffende gebruikersrecord wordt vergrendeld met `SELECT ... FOR UPDATE`.
+
+De statuswijziging, eventuele verhoging van de session version en auditregistratie worden binnen dezelfde transactie uitgevoerd.
+
+Herhaalde verzoeken voor dezelfde doelstatus veroorzaken geen aanvullende statuswijzigingen, verhogingen van de session version of auditrecords.
+
+Heractivering vereist een geverifieerd e-mailadres.
+
+Een sessie die tijdens een suspensie niet wordt gebruikt, blijft ook na heractivering ongeldig. De oorspronkelijke session version komt namelijk niet meer overeen met de actuele waarde in de database.
+
+Deze werking is gevalideerd met 22 geautomatiseerde servicetests en negen HTTP-controles met drie onafhankelijke authenticatiesessies.
 
 ### 8.4 Uitloggen
 
@@ -592,7 +611,8 @@ De authenticatie bevat afzonderlijke regressietests.
 | `test-session-timeouts.php` | 9 |
 | `test-password-reset.php` | 20 |
 | `test-google-authentication.php` | 28 |
-| **Totaal** | **112** |
+| `test-user-status-service.php` | 22 |
+| **Totaal** | **134** |
 
 Volledige regressietest uitvoeren vanuit de repository-root:
 
@@ -605,6 +625,7 @@ php scripts/test-logout-service.php &&
 php scripts/test-session-timeouts.php &&
 php scripts/test-password-reset.php &&
 php scripts/test-google-authentication.php &&
+php scripts/test-user-status-service.php &&
 php scripts/test-rate-limiter-concurrency.php
 ```
 
@@ -644,7 +665,11 @@ Laatste validatie: 17 december 2026.
 
 | Onderdeel | Resultaat |
 |---|---|
-| Authenticatie-regressietests | 112/112 geslaagd |
+| Authenticatie-regressietests | 134/134 geslaagd |
+| User status service | 22/22 geslaagd (onderdeel van regressietests) |
+| HTTP sessie-invalidatie | 9/9 geslaagd |
+| Auditregistratie statuswijzigingen | Geslaagd |
+| Cleanup tijdelijke HTTP-testgegevens | Geslaagd |
 | Concurrencytests | 3/3 geslaagd |
 | HTTP rate-limitblokkades | 9/9 geslaagd |
 | PHP-syntaxcontrole | Geslaagd |
@@ -653,13 +678,41 @@ Laatste validatie: 17 december 2026.
 
 Alle resultaten hebben betrekking op LOCAL.
 
+### 17.1 HTTP-integratietest sessie-invalidatie
+
+De permanente sessie-invalidatie is gecontroleerd met een tijdelijke, geverifieerde gebruiker en drie onafhankelijke authenticatiesessies.
+
+| Test | Verwacht | Resultaat |
+|---|---|---|
+| Login sessie A | HTTP 200 | Geslaagd |
+| Login sessie B | HTTP 200 | Geslaagd |
+| Sessie A vóór suspensie | HTTP 200 | Geslaagd |
+| Sessie B vóór suspensie | HTTP 200 | Geslaagd |
+| Sessie A tijdens suspensie | HTTP 401 | Geslaagd |
+| Sessie A na heractivering | HTTP 401 | Geslaagd |
+| Sessie B na heractivering | HTTP 401 | Geslaagd |
+| Nieuwe login sessie C | HTTP 200 | Geslaagd |
+| Validatie nieuwe sessie C | HTTP 200 | Geslaagd |
+
+Sessie B is tijdens de suspensie bewust niet geraadpleegd.
+
+De session version is tijdens de suspensie verhoogd van 1 naar 2 en is tijdens heractivering ongewijzigd gebleven.
+
+Hiermee is aangetoond dat bestaande authenticatiesessies na heractivering niet opnieuw geldig worden.
+
+De auditregistratie bevatte exact één `user.suspended`-event en één `user.reactivated`-event, beide met de correcte gebruikers-UUID en metadata.
+
+Aanvullend zijn het uitloggen van sessie C, afwijzing van het oude CSRF-token en afwijzing van de beëindigde sessie succesvol gecontroleerd.
+
+De tijdelijke gebruiker, het persoonlijke account en alle bijbehorende testrecords zijn na afloop gecontroleerd verwijderd. Algemene rate-limitingrecords zonder gebruikers-ID zijn behouden.
+
 ## 18. Geïntegreerde beveiligingscontrole — stap 62
 
 | Stap | Onderwerp | Status |
 |---|---|---|
 | 62.1 | Geïntegreerd beveiligingsplan | Afgerond |
 | 62.2 | Atomaire rate limiting | Afgerond in LOCAL |
-| 62.3 | Sessie-invalidatie bij accountsuspensie | Open |
+| 62.3 | Permanente sessie-invalidatie bij gebruikerssuspensie | Afgerond in LOCAL |
 | 62.4 | Token concurrency en transacties | Open |
 | 62.5 | Google OAuth-beveiliging | Open |
 | 62.6 | Omgevingsconfiguratie en isolatie | Open |
@@ -670,8 +723,14 @@ Alle resultaten hebben betrekking op LOCAL.
 
 ### Sessiebeheer
 
-- Permanente invalidatie van alle bestaande sessies bij accountsuspensie moet nog worden geïmplementeerd.
-- Heractivering mag oude sessies niet opnieuw geldig maken.
+- Permanente sessie-invalidatie bij gebruikerssuspensie is geïmplementeerd en gevalideerd in LOCAL.
+- Heractivering maakt eerder uitgegeven authenticatiesessies niet opnieuw geldig.
+- Statuswijzigingen moeten via `UserStatusService` verlopen. Rechtstreekse SQL-statuswijzigingen kunnen het invalidatiemechanisme omzeilen.
+- Het toekomstige beheerportaal moet gebruikmaken van deze service en voorzien in autorisatie en registratie van de uitvoerende beheerder.
+- Sessie-invalidatie vindt plaats bij de eerstvolgende server-side sessievalidatie. Reeds lopende requests worden niet automatisch afgebroken.
+- Gelijktijdige statuswijzigingen en eventuele fouten tijdens auditregistratie zijn nog niet afzonderlijk getest.
+- De geldigheid van eerder uitgegeven wachtwoordhersteltokens na suspensie en heractivering moet aanvullend worden beoordeeld.
+- Gebruikerssuspensie staat los van suspensie van een commercieel account en de bijbehorende API-keyrechten.
 - Server-side sessie-isolatie tussen omgevingen moet worden gevalideerd.
 
 ### Rate limiting
