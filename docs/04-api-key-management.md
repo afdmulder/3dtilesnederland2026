@@ -177,3 +177,55 @@ Stripe volgt in fase 5; statistieken, quota op dataverbruik, caching en verdere 
 - `docs/03-authentication.md`
 - `cloudflare/worker.js`, `cloudflare/kv-example.json`, `cloudflare/test-api.sh`, `cloudflare/CHANGELOG.md`
 - `database/migrations/001_initial_schema.sql` t/m `009` en bijbehorende seeds
+
+---
+
+## Implementatieverslag stap 64 — API-keygeneratie
+
+**Datum:** 17 december 2026
+
+**Status:** implementatie en zelfstandige tests succesvol afgerond in LOCAL.
+
+### Gerealiseerde componenten
+
+- `lib/ApiKeyGenerator.php`
+- `scripts/test-api-key-generator.php`
+
+### Technische specificaties
+
+- Cryptografisch veilige generatie via PHP `random_bytes(16)`.
+- 128 bits oorspronkelijke entropie.
+- Base64url-encoding zonder padding.
+- API-keylengte van 22 tekens.
+- SHA-256-hash van 64 lowercase hexadecimale tekens.
+- Keyprefix van 8 tekens.
+- Formaatvalidatie compatibel met Cloudflare Worker v0.2.0.
+- Geen afhankelijkheden van MariaDB of Cloudflare.
+
+### Testresultaten
+
+| Controle | Resultaat |
+|---|---:|
+| Resultaatstructuur en keyformaat | 6/6 |
+| SHA-256 hashing | 5/5 |
+| Keyprefix | 2/2 |
+| Toegestane tekens | 5/5 |
+| Ongeldige invoer en exceptions | 24/24 |
+| Grootschalige generatietest | 5/5 |
+| Totaal | 47/47 |
+| Gegenereerde keys in batchtest | 10.000 |
+| Dubbele keys | 0 |
+| Dubbele hashes | 0 |
+| Uitvoeringstijd batchtest | 0,0131 seconden |
+
+Beide PHP-bestanden hebben de syntaxcontrole succesvol doorstaan.
+
+### Acceptatie en beperkingen
+
+De API-keygenerator is functioneel geaccepteerd binnen de geteste scope.
+
+De uniciteitstest is geen zelfstandig bewijs van cryptografische willekeur. Hiervoor wordt vertrouwd op PHP `random_bytes()`.
+
+Persistente opslag, eenmalige uitlevering aan de klant, accountautorisatie en Cloudflare KV-synchronisatie worden in volgende implementatiestappen gerealiseerd en getest.
+
+Geen wijzigingen aan MariaDB, Cloudflare of productieomgevingen uitgevoerd.
