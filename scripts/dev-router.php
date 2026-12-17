@@ -67,8 +67,28 @@ $routes = [
     '/api/account/google-link.php' => __DIR__ . '/../api/account/google-link.php',
 
     '/api/account/reset-password.php' =>
-        __DIR__ . '/../api/account/reset-password.php'
+        __DIR__ . '/../api/account/reset-password.php',
 
+    '/api/keys/list.php' =>
+        __DIR__ . '/../api/keys/list.php',
+
+    '/api/keys/detail.php' =>
+        __DIR__ . '/../api/keys/detail.php',
+
+    '/api/keys/create.php' =>
+        __DIR__ . '/../api/keys/create.php',
+
+    '/api/keys/update.php' =>
+        __DIR__ . '/../api/keys/update.php',
+
+    '/api/keys/deactivate.php' =>
+        __DIR__ . '/../api/keys/deactivate.php',
+
+    '/api/keys/reactivate.php' =>
+        __DIR__ . '/../api/keys/reactivate.php',
+
+    '/api/keys/revoke.php' =>
+        __DIR__ . '/../api/keys/revoke.php',
 ];
 
 //--------------------------------------------------

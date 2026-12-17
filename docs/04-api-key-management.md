@@ -1,7 +1,7 @@
 # 3DTilesNederland — fase 4: API-keymanagement
 
 **Datum:** 17 december 2026  
-**Status:** implementatie in uitvoering; stappen 63–65 technisch afgerond in LOCAL. Formele acceptatie open.
+**Status:** implementatie in uitvoering; stappen 63–66 technisch afgerond in LOCAL. Formele acceptatie van fase 4 open.
 **Uitgangspunt:** fase 3 geaccepteerd voor LOCAL, commit `fbd56fb`. Productieacceptatie is nog niet uitgevoerd.
 
 ## 1. Doel en scope
@@ -139,9 +139,9 @@ Exacte interfaces en endpointnamen worden per implementatiestap bepaald. AuditLo
 | Stap | Werkzaamheden | Status |
 |---|---|---|
 | 63 | Inventarisatie en technische aanpak | Afgerond (`b31edd4`) |
-| 64 | API-keygeneratie en veilige opslag | Generator afgerond (`74f712a`); persistente opslag volgt in stap 66 |
-| 65 | Account- en abonnementsautorisatie | Technisch afgerond in LOCAL |
-| 66 | API-keyservice en beheerendpoints | Open |
+| 64 | API-keygeneratie en veilige opslag | Generator afgerond (`74f712a`); persistente opslag gerealiseerd in stap 66 |
+| 65 | Account- en abonnementsautorisatie | Technisch afgerond in LOCAL (`ae22a69`) |
+| 66 | API-keyservice en beheerendpoints | Technisch afgerond in LOCAL |
 | 67 | Origin- en datasetrechten | Open |
 | 68 | Cloudflare KV-integratie | Open |
 | 69 | Synchronisatie, retries en reconciliatie | Open |
@@ -463,3 +463,90 @@ Stap 66 - API-keyservice en beheerendpoints.
 
 De gerealiseerde ApiKeyGenerator, AccountAuthorization en
 SubscriptionService vormen hiervoor de technische basis.
+
+
+---
+
+## Implementatieverslag stap 66 — API-keyservice en beheerendpoints
+
+**Datum:** 17 december 2026
+
+**Status:** technisch geaccepteerd binnen de geteste LOCAL-scope; integrale regressietest geslaagd.
+
+### Gerealiseerde componenten
+
+| Bestand | Verantwoordelijkheid |
+|---|---|
+| lib/ApiKeyService.php | Aanmaken, lezen, wijzigen en statusbeheer |
+| lib/ApiKeyRequest.php | Authenticatie, CSRF en requestvalidatie |
+| lib/ApiKeyStatusRequest.php | Transactionele afhandeling van statusmutaties |
+| scripts/dev-router.php | Expliciete LOCAL-routes |
+| scripts/test-api-key-service.php | Functionele tests |
+| scripts/test-api-key-atomicity.php | Rollback en foutinjectie |
+| scripts/test-api-key-concurrency.php | Gelijktijdige transacties |
+| scripts/test-api-key-http.php | HTTP-functionaliteit en beveiliging |
+
+### HTTP-endpoints
+
+Alle routes bevinden zich onder `/api/keys/` en zijn uitsluitend beschikbaar in LOCAL via de PHP-ontwikkelserver.
+
+| Endpoint | Methode | Parameters | Successtatus |
+|---|---|---|---:|
+| list.php | GET | account_id | 200 |
+| detail.php | GET | account_id, uuid | 200 |
+| create.php | POST | account_id, name, optioneel description en expires_at | 201 |
+| update.php | POST | account_id, uuid, name, description, expires_at | 200 |
+| deactivate.php | POST | account_id, uuid | 200 |
+| reactivate.php | POST | account_id, uuid | 200 |
+| revoke.php | POST | account_id, uuid | 200 |
+
+POST gebruikt JSON en X-CSRF-Token. account_id moet in JSON een positief geheel getal zijn; GET accepteert een canonieke positieve decimale waarde. Onbekende velden worden geweigerd. Update vervangt de volledige metadata; description en expires_at mogen null zijn. Datums gebruiken UTC in het formaat YYYY-MM-DD HH:MM:SS. Een gewijzigde vervaldatum moet in de toekomst liggen of null zijn.
+
+Responses gebruiken de bestaande ApiResponse-structuur met ok/data of ok/error, no-store en nosniff. List retourneert data.keys; overige succesvolle key-endpoints retourneren data.key. Alleen create retourneert de oorspronkelijke key in data.key.key. De hash wordt niet geretourneerd.
+
+Geteste foutstatussen omvatten 400 (ongeldige invoer), 401 (geen geldige sessie), 403 (CSRF of onvoldoende rechten), 404 (key niet gevonden binnen het account), 405 (onjuiste methode), 409 (quota of verboden statusovergang), 413 (request te groot) en 415 (content-type). Buiten LOCAL geldt de beschikbaarheidsbeperking; productieafhandeling is nog niet geaccepteerd.
+
+### Autorisatie en levenscyclus
+
+- Accountleden met owner-, editor- of viewer-rol mogen veilige metadata raadplegen; uitsluitend owners mogen muteren.
+- Accountisolatie en sessieversie worden gecontroleerd. De sessieversie komt uit AuthSession, niet uit clientinvoer.
+- Aanmaken, wijzigen van de vervaldatum en daadwerkelijke heractivering vereisen geldige API-abonnementsrechten.
+- Bij verlopen abonnement blijven lezen, wijzigen van naam/omschrijving, deactiveren en intrekken mogelijk voor bevoegde gebruikers.
+- Actieve en inactieve keys tellen mee voor het dynamische quota, ook wanneer de key verlopen is. Revoked keys tellen niet mee.
+- Revoked is definitief; metadata en hash blijven behouden. Herhaalde identieke statusacties zijn no-ops. Een reeds actieve key heractiveren verandert geen rechten of versie.
+- Nieuwe keys hebben nog geen origins of datasetrechten. Commerciële levering is daarmee nog niet gerealiseerd.
+
+### Transactionele veiligheid
+
+Mutaties vereisen een actieve PDO-transactie. De HTTP-laag commit vóór de succesresponse en voert rollback uit bij fouten. Accountvergrendeling serialiseert mutaties en quotacontroles voor hetzelfde account. De bestaande lockstrategie en READ-COMMITTED-isolatie blijven van toepassing.
+
+Keymutatie, relevante auditregistratie en synchronisatiequeue worden atomair opgeslagen. Aanmaken start met sync_version 1 en synced_version 0. Wijzigingen in vervaldatum of status verhogen sync_version en voegen een pending queue-item toe. Naam- en omschrijvingswijzigingen worden geaudit zonder nieuwe synchronisatieversie. No-ops voegen geen audit- of queue-items toe.
+
+Er worden geen Cloudflare-aanroepen uitgevoerd. Een pending queue-item is geen bewijs van synchronisatie of effectieve Worker-blokkering.
+
+### Testresultaten en regressie
+
+| Testscript | Geslaagd | Mislukt |
+|---|---:|---:|
+| test-api-key-service.php | 228 | 0 |
+| test-api-key-atomicity.php | 73 | 0 |
+| test-api-key-concurrency.php | 85 | 0 |
+| test-api-key-http.php | 161 | 0 |
+| Totaal stap 66 | 547 | 0 |
+| Cumulatief fase 4 (stappen 64–66) | 755 | 0 |
+
+De functionele tests omvatten ook organisatierollen. De HTTP-tests richten zich op persoonlijke accounts, authenticatie, CSRF, invoervalidatie, keylevenscyclus, accountscheiding, abonnementen, quota, audit, queue en sessie-invalidatie.
+
+Atomiciteit is getest met dubbele queue-items en gesimuleerde auditfouten. De concurrencytests gebruiken afzonderlijke PHP-processen en PDO-verbindingen voor onder meer de laatste quotaslot, onafhankelijke accounts, concurrerende status- en expiratiewijzigingen en rollback.
+
+De definitieve HTTP-run verwijderde 58 fixturegerelateerde records. De functionele en atomiciteitstests rapporteerden nul resterende testrecords. De laatste concurrency-run verwijderde 39 fixturegerelateerde records. Anonieme rate-limitregistraties worden bewust niet breed verwijderd; AUTO_INCREMENT-tellers kunnen toenemen.
+
+### Acceptatie en beperkingen
+
+Stap 66 is technisch geaccepteerd voor LOCAL. Er zijn geen openstaande fouten in de uitgevoerde tests. Dit is geen volledige penetratietest of garantie tegen alle mogelijke deadlocks. Volledige metadata-updates kunnen bij verouderde clientinvoer eerdere wijzigingen overschrijven.
+
+Geen nieuwe migraties, Cloudflare-deployments of TEST-/PROD-wijzigingen waren nodig. Organisatierollen zijn op serviceniveau getest, niet opnieuw integraal via HTTP. Productieacceptatie en effectieve Worker-autorisatie blijven open.
+
+### Vervolg
+
+Stap 67 — Origin- en datasetrechten: validatie, account- en planrechten, originquota en transactionele synchronisatiequeue. Daarna volgen Cloudflare KV-integratie (68), queueverwerking en reconciliatie (69), Worker-integratie (70) en de resterende acceptatiestappen.
