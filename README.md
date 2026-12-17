@@ -96,7 +96,29 @@ Het platform maakt onderscheid tussen LOCAL, TEST en PROD.
 
 LOCAL is de actieve ontwikkelomgeving. De Cloudflare TEST-infrastructuur is beschikbaar. De volledige TEST- en PROD-omgevingen moeten nog worden ingericht en gevalideerd.
 
-Omgevingen gebruiken afzonderlijke configuratiebestanden, databasegegevens en authenticatiesessies.
+Omgevingen gebruiken afzonderlijke configuratiebestanden,
+databasegegevens, sessiecookies en server-side sessieopslag.
+
+De applicatieomgeving wordt onafhankelijk van de HTTP-hostname
+geselecteerd.
+
+| Uitvoeringsomgeving | Omgevingsselectie |
+|---|---|
+| PHP CLI | MIGRATION_ENV, standaard LOCAL |
+| PHP developmentserver | Uitsluitend LOCAL |
+| Reguliere webserver | DEPLOYMENT_ENV, uitsluitend TEST of PROD |
+
+De HTTP-hostname wordt vervolgens gevalideerd tegen de
+toegestane hostnames van de geselecteerde omgeving.
+
+Server-side sessieopslag wordt per omgeving geconfigureerd
+via SESSION_SAVE_PATH.
+
+De omgevingsselectie, hostnamevalidatie en sessieopslag
+zijn succesvol gevalideerd in LOCAL.
+
+De daadwerkelijke configuratie en isolatie van TEST en PROD
+moeten tijdens deployment worden gevalideerd.
 
 ## Ontwikkelfasen
 
@@ -138,6 +160,12 @@ De volgende functionaliteit is geïmplementeerd en getest in LOCAL:
 - Automatische verwijdering van verlopen OAuth-transacties bij validatie.
 - Aanvullende beveiliging van Google OAuth-callbackresponses.
 - Google-authenticatie beperkt tot geverifieerde Gmail- en Google Workspace-adressen.
+- Omgevingsselectie onafhankelijk van de HTTP-hostname.
+- Expliciete hostnamevalidatie per applicatieomgeving.
+- Configureerbare server-side sessieopslag per omgeving.
+- Afwijzing van ongeldige sessieopslagconfiguratie.
+- Expliciete toegangsbeperkingen voor development-endpoints.
+- Validatie van de bescherming van configuratiebestanden.
 
 De definitieve geïntegreerde beveiligingscontrole is nog in uitvoering.
 
@@ -162,6 +190,14 @@ Laatste validatie: 17 december 2026.
 | Cleanup tijdelijke token-testgegevens | 70 records verwijderd |
 | PHP-syntaxcontrole | Geslaagd |
 | Git diff whitespacecontrole | Geslaagd voor gevolgde bestanden |
+| Omgevingsselectie via PHP CLI | 5/5 geslaagd |
+| HTTP-hostnamevalidatie | 5/5 geslaagd |
+| Bescherming configuratiebestanden via developmentserver | 8/8 geslaagd |
+| Afzonderlijke LOCAL-sessieopslag | Geslaagd |
+| Sessiehergebruik en CSRF-tokenbehoud | Geslaagd |
+| Afwijzing ongeldige sessiedirectory | Geslaagd |
+| Development-router toegangsbeperkingen | 2/2 geslaagd |
+| Beoordeling authenticatie-endpoints | 12/12 beoordeeld |
 
 De concurrencytest gebruikt twintig onafhankelijke PHP-processen met een limiet van vijf requests binnen zestig seconden.
 
@@ -207,6 +243,25 @@ databaseverbindingen is de volledige test succesvol uitgevoerd.
 De authenticatietoken-tests zijn geaccepteerd voor LOCAL.
 De geïntegreerde beveiligingscontrole en validatie van TEST
 en PROD zijn nog niet afgerond.
+
+Tijdens stap 62.6 zijn de omgevingsconfiguratie,
+hostnamevalidatie en server-side sessieopslag aangescherpt.
+
+De developmentserver kan uitsluitend de LOCAL-omgeving
+gebruiken. Reguliere webservers vereisen een expliciete
+server-side deploymentconfiguratie.
+
+De LOCAL-sessieopslag is verplaatst naar een afzonderlijke
+private directory buiten de publieke documentroot.
+
+De omgevingsbeperkingen van alle twaalf authenticatie-endpoints
+zijn beoordeeld. De development-router is aanvullend
+functioneel getest.
+
+Stap 62.6 is functioneel geaccepteerd voor LOCAL.
+
+De geïntegreerde regressietests en de daadwerkelijke
+deploymentvalidatie van TEST en PROD staan nog open.
 
 ## Technische documentatie
 

@@ -11,16 +11,7 @@ declare(strict_types=1);
 
 $isCli = PHP_SAPI === 'cli';
 
-$migrationEnvironment = strtolower(
-    trim(getenv('MIGRATION_ENV') ?: '')
-);
-
-$host = strtolower(
-    trim($_SERVER['HTTP_HOST'] ?? '')
-);
-
-// Remove port number from hostname.
-$host = preg_replace('/:\d+$/', '', $host);
+$isDevelopmentServer = PHP_SAPI === 'cli-server';
 
 
 /************************************************************************
@@ -31,40 +22,105 @@ $host = preg_replace('/:\d+$/', '', $host);
 
 if ($isCli) {
 
+    //--------------------------------------------------
+    // CLI migrations, seeds and automated tests
+    //--------------------------------------------------
+
+    $migrationEnvironment = strtolower(
+        trim(getenv('MIGRATION_ENV') ?: '')
+    );
+
     $environment = $migrationEnvironment !== ''
         ? $migrationEnvironment
         : 'local';
 
+} elseif ($isDevelopmentServer) {
+
+    //--------------------------------------------------
+    // Development server is restricted to LOCAL
+    //--------------------------------------------------
+
+    $environment = 'local';
+
 } else {
 
-    switch ($host) {
+    //--------------------------------------------------
+    // Deployment environment from trusted server configuration
+    //--------------------------------------------------
 
-        case 'localhost':
-        case '127.0.0.1':
+    $environment = getenv('DEPLOYMENT_ENV', true);
 
-            $environment = 'local';
-            break;
+    if (!in_array($environment, ['test', 'prod'], true)) {
 
-        case 'test.3dtilesnederland.nl':
-        case 'www.test.3dtilesnederland.nl':
-
-            $environment = 'test';
-            break;
-
-        case '3dtilesnederland.nl':
-        case 'www.3dtilesnederland.nl':
-
-            $environment = 'prod';
-            break;
-
-        default:
-
-            throw new RuntimeException(
-                'Unknown application hostname.'
-            );
+        throw new RuntimeException(
+            'Invalid or missing deployment environment.'
+        );
     }
 }
 
+
+/************************************************************************
+ *
+ * Validate selected environment
+ *
+ ************************************************************************/
+
+if (!in_array($environment, ['local', 'test', 'prod'], true)) {
+
+    throw new RuntimeException(
+        'Invalid application environment.'
+    );
+}
+
+
+/************************************************************************
+ *
+ * Validate HTTP hostname
+ *
+ ************************************************************************/
+
+if (!$isCli) {
+
+    $host = strtolower(
+        trim($_SERVER['HTTP_HOST'] ?? '')
+    );
+
+    //--------------------------------------------------
+    // Remove port number from hostname
+    //--------------------------------------------------
+
+    $host = preg_replace('/:\d+$/', '', $host);
+
+    //--------------------------------------------------
+    // Allowed hostnames per environment
+    //--------------------------------------------------
+
+    $allowedHosts = [
+
+        'local' => [
+            'localhost',
+            '127.0.0.1'
+        ],
+
+        'test' => [
+            'test.3dtilesnederland.nl',
+            'www.test.3dtilesnederland.nl'
+        ],
+
+        'prod' => [
+            '3dtilesnederland.nl',
+            'www.3dtilesnederland.nl'
+        ]
+
+    ];
+
+    if (!in_array($host, $allowedHosts[$environment], true)) {
+
+        throw new RuntimeException(
+            'Application hostname mismatch.'
+        );
+    }
+}
 
 /************************************************************************
  *

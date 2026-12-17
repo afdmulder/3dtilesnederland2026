@@ -95,6 +95,38 @@ function start_app_session(): void {
     $secureCookie =
         $environment !== 'local' || $isHttps;
 
+    //--------------------------------------------------
+    // Environment-specific session storage
+    //--------------------------------------------------
+
+    $sessionSavePath = getenv('SESSION_SAVE_PATH');
+
+    if (
+        $sessionSavePath === false ||
+        $sessionSavePath === '' ||
+        !str_starts_with($sessionSavePath, '/') ||
+        !is_dir($sessionSavePath) ||
+        !is_writable($sessionSavePath)
+    ) {
+
+        throw new RuntimeException(
+            'Invalid or unavailable session storage directory.'
+        );
+    }
+
+    if (ini_get('session.save_handler') !== 'files') {
+
+        throw new RuntimeException(
+            'Unsupported session storage handler.'
+        );
+    }
+
+    if (session_save_path($sessionSavePath) === false) {
+
+        throw new RuntimeException(
+            'Unable to configure session storage directory.'
+        );
+    }
 
     //--------------------------------------------------
     // PHP session security

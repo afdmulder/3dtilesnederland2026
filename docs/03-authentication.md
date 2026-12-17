@@ -213,6 +213,9 @@ Authenticatiesessies worden server-side beheerd met PHP-sessies.
 | Cookie Secure | Vereist buiten lokale HTTP-ontwikkeling |
 | Strict session mode | Ingeschakeld |
 | Session-ID in URL | Niet toegestaan |
+| Session storage handler | files |
+| Session storage directory | SESSION_SAVE_PATH |
+| Session garbage collection lifetime | 86.400 seconden |
 
 De omgevingen gebruiken afzonderlijke cookienamen:
 
@@ -222,7 +225,14 @@ De omgevingen gebruiken afzonderlijke cookienamen:
 | TEST | `3DTILESNL_TEST` |
 | PROD | `3DTILESNL_PROD` |
 
-De daadwerkelijke isolatie van server-side sessieopslag moet nog worden gevalideerd tijdens deployment.
+Tijdens stap 62.6 is afzonderlijke server-side sessieopslag
+per omgeving geïmplementeerd.
+
+De opslaglocatie wordt geconfigureerd via SESSION_SAVE_PATH.
+
+De LOCAL-sessieopslag is succesvol gevalideerd.
+De daadwerkelijke isolatie tussen TEST en PROD moet nog
+worden gevalideerd tijdens deployment.
 
 ### 8.2 Sessievalidatie
 
@@ -309,6 +319,27 @@ De implementatie verwijdert:
 - Sessiecookies.
 
 Andere onafhankelijke sessies blijven bij een normale logout geldig.
+
+### 8.5 Server-side sessieopslag
+
+PHP gebruikt bestandssessies voor tijdelijke
+server-side sessiegegevens.
+
+De opslag bevat onder andere:
+
+- Authenticatiegegevens.
+- Session version.
+- Sessietijdstippen.
+- CSRF-tokens.
+- Tijdelijke Google OAuth-transacties.
+
+Permanente gebruikersgegevens, accounts, abonnementen
+en API-keys worden niet in deze sessieopslag bewaard.
+
+De opslaglocatie wordt per omgeving ingesteld via:
+
+```ini
+SESSION_SAVE_PATH=
 
 ## 9. CSRF-bescherming
 
@@ -738,6 +769,118 @@ De development router beperkt toegang tot expliciet toegestane API-routes.
 
 Deze router is niet bedoeld als productiewebserver.
 
+### 14.1 Selectie van de applicatieomgeving
+
+Tijdens stap 62.6 is de omgevingsselectie in
+config/bootstrap.php aangescherpt.
+
+De HTTP-hostname bepaalt niet langer welke
+applicatieomgeving wordt geladen.
+
+| Uitvoeringsomgeving | Selectiemechanisme |
+|---|---|
+| PHP CLI | MIGRATION_ENV |
+| PHP CLI zonder MIGRATION_ENV | LOCAL |
+| PHP developmentserver | LOCAL |
+| Reguliere webserver | DEPLOYMENT_ENV |
+
+Voor reguliere webservers zijn uitsluitend de waarden
+test en prod toegestaan voor DEPLOYMENT_ENV.
+
+DEPLOYMENT_ENV wordt gelezen uit de vertrouwde lokale
+procesomgeving van PHP.
+
+Een ontbrekende of ongeldige deploymentconfiguratie
+leidt tot afwijzing van het request.
+
+De PHP developmentserver kan niet worden gebruikt
+om de TEST- of PROD-omgeving te selecteren.
+
+### 14.2 Hostnamevalidatie
+
+Na selectie van de applicatieomgeving wordt de
+HTTP-hostname afzonderlijk gevalideerd.
+
+| Omgeving | Toegestane hostnames |
+|---|---|
+| LOCAL | localhost, 127.0.0.1 |
+| TEST | test.3dtilesnederland.nl, www.test.3dtilesnederland.nl |
+| PROD | 3dtilesnederland.nl, www.3dtilesnederland.nl |
+
+Een hostname die niet overeenkomt met de geselecteerde
+omgeving leidt tot afwijzing van het request.
+
+De hostname kan daardoor niet worden gebruikt om
+een andere applicatieomgeving of databaseconfiguratie
+te selecteren.
+
+PHP CLI-processen zijn niet afhankelijk van HTTP-hostnames.
+
+### 14.3 Bescherming van configuratiebestanden
+
+Gevoelige configuratie wordt opgeslagen in afzonderlijke
+omgevingsbestanden.
+
+Het bestand .env.example bevat uitsluitend
+voorbeeldconfiguratie en placeholders.
+
+De Git-configuratie sluit daadwerkelijke .env-bestanden uit.
+
+Tijdens stap 62.6 is gecontroleerd dat uitsluitend
+.env.example als omgevingsbestand wordt gevolgd door Git.
+
+Ook is de Git-historie gecontroleerd op de betreffende
+.env-bestandspaden. Daarbij zijn geen daadwerkelijke
+.env-bestanden aangetroffen.
+
+Deze controle is geen volledige secretscan van alle
+bestanden en de volledige Git-historie.
+
+De LOCAL-developmentserver weigert toegang tot
+niet-toegestane configuratiebestanden, Git-bestanden,
+dependencies en beheerscripts.
+
+Voor TEST en PROD moeten gevoelige configuratiebestanden
+buiten de publieke documentroot worden gehouden.
+
+### 14.4 Beperkingen van development-endpoints
+
+De development-router bevindt zich in:
+
+```text
+scripts/dev-router.php
+```
+
+De router:
+
+- Accepteert uitsluitend uitvoering onder PHP cli-server.
+- Gebruikt een expliciete allowlist van twaalf endpoints.
+- Retourneert HTTP 404 voor onbekende routes.
+- Gebruikt geen dynamische bestandsselectie op basis
+  van ongecontroleerde requestpaden.
+
+ApiResponse::json(), ApiResponse::success() en
+ApiResponse::error() hebben het returntype never.
+
+De verdere scriptuitvoering wordt na het verzenden
+van een JSON-response beëindigd.
+
+De reguliere authenticatie-endpoints bevatten daarnaast
+een expliciete beperking tot LOCAL en PHP cli-server.
+
+Google-authenticatie vereist bovendien:
+
+- GOOGLE_AUTH_ENABLED=true.
+- Een geldige Google-clientconfiguratie.
+- De exact geconfigureerde LOCAL-redirect URI.
+
+Het CSRF-endpoint heeft bewust geen afzonderlijke
+LOCAL-beperking. Dit endpoint genereert een CSRF-token
+voor de actuele sessie en verleent geen geauthenticeerde
+toegang tot gebruikersgegevens.
+
+De authenticatiebeperkingen worden pas tijdens
+gecontroleerde deployment aangepast voor TEST en PROD.
 
 ## 15. Geautomatiseerde tests
 
@@ -975,6 +1118,17 @@ De permanente sessie-invalidatie is gecontroleerd met een tijdelijke, geverifiee
 | Sessie B na heractivering | HTTP 401 | Geslaagd |
 | Nieuwe login sessie C | HTTP 200 | Geslaagd |
 | Validatie nieuwe sessie C | HTTP 200 | Geslaagd |
+| Omgevingsselectie via PHP CLI | 5/5 geslaagd |
+| HTTP-hostnamevalidatie | 5/5 geslaagd |
+| Bescherming configuratiebestanden via developmentserver | 8/8 geslaagd |
+| Afzonderlijke LOCAL-sessieopslag | Geslaagd |
+| Sessiedirectoryrechten | 700 |
+| Sessiebestandsrechten | 600 |
+| Sessiehergebruik | Geslaagd |
+| CSRF-tokenbehoud | Geslaagd |
+| Afwijzing ongeldige sessieopslag | Geslaagd |
+| Development-router toegangsbeperkingen | 2/2 geslaagd |
+| Beoordeling authenticatie-endpoints | 12/12 beoordeeld |
 
 Sessie B is tijdens de suspensie bewust niet geraadpleegd.
 
@@ -1089,6 +1243,96 @@ tijdens stap 62.7.
 
 Stap 62.5 is functioneel geaccepteerd voor LOCAL.
 
+### 17.4 Omgevingsconfiguratie en isolatie
+
+Op 17 december 2026 zijn de omgevingsconfiguratie
+en sessie-isolatie succesvol gevalideerd in LOCAL.
+
+#### Omgevingsselectie
+
+| Controle | Resultaat |
+|---|---|
+| PHP CLI zonder MIGRATION_ENV | LOCAL |
+| PHP CLI met MIGRATION_ENV=local | LOCAL |
+| PHP CLI met ongeldige omgeving | Afgewezen |
+| PHP CLI met afwijkende HTTP-hostname | LOCAL |
+| PHP CLI met conflicterende DEPLOYMENT_ENV | LOCAL |
+
+#### HTTP-hostnamevalidatie
+
+| Hostname | Resultaat |
+|---|---|
+| 127.0.0.1 | HTTP 200 |
+| localhost | HTTP 200 |
+| test.3dtilesnederland.nl | Afgewezen |
+| 3dtilesnederland.nl | Afgewezen |
+| Onbekende hostname | Afgewezen |
+
+#### Bescherming configuratiebestanden
+
+De volgende routes zijn gecontroleerd via de
+LOCAL-developmentserver:
+
+| Route | Resultaat |
+|---|---|
+| /.env | HTTP 404 |
+| /.env.example | HTTP 404 |
+| /.git/config | HTTP 404 |
+| /config/bootstrap.php | HTTP 404 |
+| /config/database.php | HTTP 404 |
+| /composer.json | HTTP 404 |
+| /vendor/autoload.php | HTTP 404 |
+| /scripts/migrate.php | HTTP 404 |
+
+#### Server-side sessieopslag
+
+| Controle | Resultaat |
+|---|---|
+| Nieuwe sessie aanmaken | Geslaagd |
+| Fysieke opslag in private directory | Geslaagd |
+| Overeenkomst cookie en sessiebestand | Geslaagd |
+| Directoryrechten 700 | Geslaagd |
+| Bestandsrechten 600 | Geslaagd |
+| Sessiehergebruik | Geslaagd |
+| Behoud CSRF-token | Geslaagd |
+| HttpOnly-cookie | Geslaagd |
+| SameSite=Lax | Geslaagd |
+| Afwijzing ongeldige sessiedirectory | Geslaagd |
+
+De negatieve test heeft bevestigd dat bij een
+niet-bestaande sessiedirectory geen actieve
+PHP-sessie wordt gestart.
+
+#### Development-router
+
+| Controle | Resultaat |
+|---|---|
+| Uitvoering onder normale PHP CLI | Afgewezen |
+| Onbekend endpoint | HTTP 404 |
+| Correcte JSON-foutresponses | Geslaagd |
+| Beoordeling twaalf authenticatie-endpoints | Afgerond |
+
+De implementatiewijzigingen zijn beperkt tot:
+
+- config/bootstrap.php.
+- config/session.php.
+- .env.example.
+
+De bestaande databasearchitectuur, authenticatieservices
+en development-router zijn ongewijzigd gebleven.
+
+Er zijn geen aanvullende dependencies geïntroduceerd
+en er is geen databasemigratie vereist.
+
+De PHP-syntaxcontrole en Git diff whitespacecontrole
+zijn succesvol uitgevoerd.
+
+De daadwerkelijke werking van DEPLOYMENT_ENV,
+database-isolatie, sessie-isolatie en toegangsbeperkingen
+op Hostinger TEST en PROD moet nog worden gevalideerd.
+
+Stap 62.6 is functioneel geaccepteerd voor LOCAL.
+
 ## 18. Geïntegreerde beveiligingscontrole — stap 62
 
 | Stap | Onderwerp | Status |
@@ -1098,7 +1342,7 @@ Stap 62.5 is functioneel geaccepteerd voor LOCAL.
 | 62.3 | Permanente sessie-invalidatie bij gebruikerssuspensie | Afgerond in LOCAL |
 | 62.4 | Token concurrency en transacties | Afgerond in LOCAL |
 | 62.5 | Google OAuth-beveiliging | Afgerond in LOCAL |
-| 62.6 | Omgevingsconfiguratie en isolatie | Open |
+| 62.6 | Omgevingsconfiguratie en isolatie | Afgerond in LOCAL |
 | 62.7 | Geïntegreerde regressie- en beveiligingstests | Open |
 | 62.8 | Definitieve acceptatie en documentatie | Open |
 
@@ -1114,7 +1358,15 @@ Stap 62.5 is functioneel geaccepteerd voor LOCAL.
 - Gelijktijdige statuswijzigingen en eventuele fouten tijdens auditregistratie zijn nog niet afzonderlijk getest.
 - Permanente invalidatie van eerder uitgegeven wachtwoordhersteltokens bij suspensie en heractivering is geïmplementeerd en gevalideerd in LOCAL.
 - Gebruikerssuspensie staat los van suspensie van een commercieel account en de bijbehorende API-keyrechten.
-- Server-side sessie-isolatie tussen omgevingen moet worden gevalideerd.
+- Afzonderlijke server-side sessieopslag is geïmplementeerd
+  en gevalideerd in LOCAL.
+- De daadwerkelijke sessie-isolatie tussen TEST en PROD
+  moet tijdens deployment worden gevalideerd.
+- Afzonderlijke sessiedirectories vormen geen volledige
+  beveiligingsgrens wanneer omgevingen onder dezelfde
+  systeemgebruiker draaien.
+- De automatische opruiming van sessiebestanden moet
+  voor TEST en PROD worden gecontroleerd.
 
 ### Rate limiting
 
@@ -1179,8 +1431,29 @@ Stap 62.5 is functioneel geaccepteerd voor LOCAL.
 
 - TEST en PROD zijn nog niet volledig ingericht en gevalideerd.
 - HTTPS- en cookieconfiguratie moeten worden gecontroleerd.
-- Omgevingsselectie mag niet afhankelijk zijn van manipuleerbare requestgegevens.
-- Gevoelige configuratiebestanden moeten buiten de publieke documentroot worden gehouden.
+- Omgevingsselectie is niet langer afhankelijk van de
+  HTTP-hostname.
+- DEPLOYMENT_ENV moet via vertrouwde server-side configuratie
+  op Hostinger worden ingesteld en gevalideerd.
+- Hostnamevalidatie moet voor TEST en PROD functioneel
+  worden gecontroleerd.
+- Afzonderlijke databasegebruikers en bijbehorende
+  databaserechten moeten worden gevalideerd.
+- Gevoelige configuratiebestanden moeten buiten de
+  publieke documentroot worden gehouden.
+- Afzonderlijke private sessiedirectories moeten worden
+  aangemaakt en voorzien van passende toegangsrechten.
+- De automatische opruiming van sessiebestanden moet
+  worden gecontroleerd.
+- Directe toegang tot configuratiebestanden, dependencies
+  en beheerscripts moet via de productiewebserver worden
+  uitgesloten.
+- De development-router mag niet worden gebruikt als
+  productiewebserver.
+- De tijdelijke LOCAL-beperkingen van authenticatie-endpoints
+  mogen pas tijdens gecontroleerde deployment worden aangepast.
+- De PHP X-Powered-By-header moet voor deployment
+  worden beoordeeld.
 - Auditretentie en operationele monitoring moeten worden ingericht.
 
 ## 20. Vervolg
