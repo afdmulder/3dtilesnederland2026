@@ -199,6 +199,27 @@ final class UserStatusService
             );
         }
 
+        //--------------------------------------------------
+        // Permanently invalidate outstanding authentication
+        // tokens when suspending a user
+        //--------------------------------------------------
+
+        $invalidatedTokenCount = 0;
+
+        if ($targetStatus === 'suspended') {
+
+            $statement = $pdo->prepare(
+                "UPDATE auth_tokens
+                SET expires_at = UTC_TIMESTAMP()
+                WHERE user_id = ?
+                AND used_at IS NULL
+                AND expires_at > UTC_TIMESTAMP()"
+            );
+
+            $statement->execute([$userId]);
+
+            $invalidatedTokenCount = $statement->rowCount();
+        }
 
         //--------------------------------------------------
         // Register audit event within the same transaction
@@ -213,7 +234,9 @@ final class UserStatusService
                 'previous_status' => $expectedStatus,
                 'new_status' => $targetStatus,
                 'sessions_invalidated' =>
-                    $targetStatus === 'suspended'
+                    $targetStatus === 'suspended',
+                'tokens_invalidated' =>
+                    $invalidatedTokenCount
             ],
             pdo: $pdo
         );

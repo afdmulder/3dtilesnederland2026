@@ -18,17 +18,28 @@ try {
     $input = ApiRequest::json();
     $result = null;
     $pdo->beginTransaction();
+
     try {
         $result = RegistrationService::register($pdo,$input);
         $pdo->commit();
 
     } catch (DomainException $e) {
-        $pdo->rollBack();
+
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
         // Same response for duplicate registration to avoid account enumeration.
+
     } catch (Throwable $e) {
-        $pdo->rollBack();
+
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
         throw $e;
     }
+
     if ($result !== null) {
         try {
             require_once __DIR__ . '/../../lib/MailService.php';

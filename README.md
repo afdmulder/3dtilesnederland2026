@@ -129,6 +129,10 @@ De volgende functionaliteit is geïmplementeerd en getest in LOCAL:
 - Expliciete Google-accountkoppeling.
 - Auditregistratie.
 - Atomaire database-backed rate limiting.
+- Permanente sessie-invalidatie bij gebruikerssuspensie.
+- Permanente tokeninvalidatie bij gebruikerssuspensie.
+- Transactionele bescherming tegen gelijktijdige tokenverzoeken.
+- Geautomatiseerde concurrencytests voor authenticatietokens.
 
 De definitieve geïntegreerde beveiligingscontrole is nog in uitvoering.
 
@@ -142,14 +146,38 @@ Laatste validatie: 17 december 2026.
 | HTTP sessie-invalidatie | 9/9 geslaagd |
 | Rate-limit concurrencytests | 3/3 geslaagd |
 | HTTP rate-limitblokkades | 9/9 geslaagd |
+| Authenticatietoken-tests | 7/7 scenario's geslaagd |
+| Authenticatietoken workerprocessen | 100, zonder fouten |
+| Tokeninvalidatie bij suspensie | Geslaagd |
+| Transactionele rollback | Geslaagd |
+| Cleanup tijdelijke token-testgegevens | 70 records verwijderd |
 | PHP-syntaxcontrole | Geslaagd |
-| Git diff whitespacecontrole | Geslaagd |
+| Git diff whitespacecontrole | Geslaagd voor gevolgde bestanden |
 
 De concurrencytest gebruikt twintig onafhankelijke PHP-processen met een limiet van vijf requests binnen zestig seconden.
 
 Bij alle drie uitvoeringen zijn exact vijf requests toegestaan, vijftien requests geblokkeerd en vijf pogingen geregistreerd.
 
 De Google callback-rate-limitblokkade is getest met vooraf aangemaakte auditrecords. De volledige OAuth-beveiligingscontrole en validatie van TEST en PROD staan nog open.
+
+De authenticatietoken-tests valideren gelijktijdige
+e-mailverificatie, tokenvervanging, wachtwoordherstel,
+tokeninvalidatie bij gebruikerssuspensie en transactionele
+rollback.
+
+Tijdens de volledige succesvolle uitvoering zijn honderd
+workerprocessen gestart. Vijf acties zijn succesvol verwerkt,
+95 acties zijn terecht afgewezen en er zijn geen workerfouten
+opgetreden.
+
+Tijdens de ontwikkeling is voor de LOCAL-databasegebruiker
+een Hostinger-limiet van 500 nieuwe databaseverbindingen per
+uur vastgesteld. Na het beschikbaar komen van nieuwe
+databaseverbindingen is de volledige test succesvol uitgevoerd.
+
+De authenticatietoken-tests zijn geaccepteerd voor LOCAL.
+De geïntegreerde beveiligingscontrole en validatie van TEST
+en PROD zijn nog niet afgerond.
 
 ## Technische documentatie
 

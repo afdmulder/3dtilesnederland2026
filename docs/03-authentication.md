@@ -111,6 +111,16 @@ Bij registratie worden binnen een samenhangende databasetransactie aangemaakt:
 
 De gebruiker krijgt pas toegang nadat het e-mailadres succesvol is geverifieerd.
 
+### Transactionele foutafhandeling
+
+De registratie-endpoint controleert bij foutafhandeling of
+nog een actieve databasetransactie aanwezig is voordat een
+rollback wordt uitgevoerd.
+
+Hiermee wordt voorkomen dat een aanvullende rollback-exception
+de oorspronkelijke fout overschrijft wanneer de transactie
+niet meer actief is.
+
 ## 5. E-mailverificatie
 
 E-mailverificatie maakt gebruik van cryptografisch willekeurige tokens.
@@ -259,6 +269,34 @@ Een sessie die tijdens een suspensie niet wordt gebruikt, blijft ook na heractiv
 
 Deze werking is gevalideerd met 22 geautomatiseerde servicetests en negen HTTP-controles met drie onafhankelijke authenticatiesessies.
 
+#### Tokeninvalidatie bij gebruikerssuspensie
+
+Tijdens stap 62.4 is UserStatusService uitgebreid met
+permanente invalidatie van openstaande authenticatietokens.
+
+Bij suspensie worden alle nog geldige, ongebruikte
+authenticatietokens van de betreffende gebruiker ongeldig
+gemaakt door hun vervaldatum op het actuele UTC-tijdstip
+in te stellen.
+
+De volgende wijzigingen worden binnen dezelfde
+databasetransactie uitgevoerd:
+
+- Wijziging van de gebruikersstatus.
+- Verhoging van de session version.
+- Invalidatie van openstaande authenticatietokens.
+- Registratie van het audit-event.
+
+De auditmetadata bevat tevens het aantal ongeldig gemaakte
+tokens.
+
+Heractivering maakt eerder ongeldig gemaakte tokens niet
+opnieuw geldig.
+
+Bij een transactionele rollback worden de oorspronkelijke
+gebruikersstatus, session version, tokenvervaldatum en
+auditregistratie hersteld.
+
 ### 8.4 Uitloggen
 
 Uitloggen beëindigt de actuele sessie.
@@ -318,6 +356,37 @@ De implementatie ondersteunt:
 Bij succesvol wachtwoordherstel wordt de `session_version` verhoogd. Hierdoor worden eerder uitgegeven authenticatiesessies ongeldig.
 
 De gebruiker wordt niet automatisch ingelogd.
+
+### Transactionele bescherming en locking
+
+De services voor e-mailverificatie, tokenvervanging en
+wachtwoordherstel vereisen een actieve databasetransactie.
+
+De bestaande implementatie is tijdens stap 62.4 beoordeeld
+op lockingvolgorde, tokenconsumptie en gelijktijdige
+gebruikersstatuswijzigingen.
+
+De belangrijkste uitgangspunten zijn:
+
+- De gebruikersrecord wordt vergrendeld voordat bestaande
+  tokens worden gewijzigd.
+- De actuele gebruikersstatus wordt binnen de transactie
+  gecontroleerd.
+- Een token wordt alleen geconsumeerd wanneer het nog geldig
+  en ongebruikt is.
+- Cooldown en tokenvervanging worden transactioneel verwerkt.
+- Wachtwoordwijziging, sessie-invalidatie, tokenconsumptie
+  en auditregistratie vormen één samenhangende transactie.
+- Transactionele e-mails worden pas na een succesvolle
+  commit verzonden.
+
+Bij gelijktijdige verzoeken voor dezelfde gebruiker worden
+de relevante wijzigingen geserialiseerd door de database.
+
+De bestaande lockingimplementatie is behouden. De
+aanvullende implementatiewijzigingen betreffen veilige
+rollback bij registratie en tokeninvalidatie bij
+gebruikerssuspensie.
 
 ## 11. Google OAuth 2.0 en OpenID Connect
 
@@ -631,6 +700,86 @@ php scripts/test-rate-limiter-concurrency.php
 
 Deze tests zijn bedoeld voor LOCAL. Voer ze niet uit tegen productiegegevens.
 
+### 15.1 Authenticatietoken-tests
+
+Het aanvullende testscript bevindt zich in:
+
+```text
+scripts/test-auth-token-concurrency.php
+```
+
+Uitvoeren vanuit de repository-root:
+
+```bash
+php scripts/test-auth-token-concurrency.php
+```
+
+Het script is uitsluitend bedoeld voor LOCAL en controleert
+expliciet de actieve database.
+
+De concurrencytests gebruiken onafhankelijke PHP-processen
+met afzonderlijke databaseverbindingen en een worker
+readiness barrier.
+
+| Scenario | Onderwerp | Workers | Controles |
+|---|---|---:|---:|
+| A | Concurrent email verification | 20 | 8 |
+| B | Concurrent verification resend | 20 | 9 |
+| C | Concurrent password reset | 20 | 15 |
+| D | Concurrent password reset request | 20 | 14 |
+| F | Password reset versus token replacement | 20 | 15 |
+| H/I | Suspension token invalidation en rollback | 0 | 23 |
+| **Totaal** | **7 scenario's** | **100** | **84** |
+
+Scenario H en I gebruiken gezamenlijk één tijdelijke
+testgebruiker.
+
+Scenario F gebruikt tien workers voor wachtwoordwijziging
+en tien workers voor het aanvragen van een vervangend
+wachtwoordhersteltoken.
+
+Beide mogelijke transactievolgordes worden geaccepteerd:
+
+- Wachtwoordwijziging vindt als eerste plaats.
+- Tokenvervanging vindt als eerste plaats.
+
+In beide gevallen moet de uiteindelijke toestand van
+wachtwoordhash, session version, tokens en auditregistratie
+consistent zijn met de succesvolle acties.
+
+Het script controleert de resultaten en verwijdert de
+tijdelijke gebruikers, accounts en bijbehorende testrecords.
+
+### 15.2 Databaseverbindingslimieten
+
+Op 17 december 2026 is voor de LOCAL-databasegebruiker
+de volgende Hostinger-resourcelimiet vastgesteld:
+
+| Eigenschap | Waarde |
+|---|---:|
+| Resource | max_connections_per_hour |
+| Maximum | 500 |
+| MariaDB-foutcode | 1226 |
+
+Een volledige uitvoering van de authenticatietoken-tests
+gebruikt normaal gesproken 101 databaseverbindingen:
+één hoofdproces en honderd workerprocessen.
+
+Herhaalde uitvoeringen binnen hetzelfde uur kunnen daardoor
+de databaseverbindingslimiet bereiken.
+
+Bij het bereiken van deze limiet worden nieuwe
+databaseverbindingen geweigerd.
+
+Na het beschikbaar komen van nieuwe databaseverbindingen
+kan de test opnieuw worden uitgevoerd.
+
+Er zijn hiervoor geen wijzigingen aangebracht aan PDO,
+de authenticatieservices of de hostingconfiguratie.
+
+De databaseverbindingslimieten voor TEST en PROD moeten
+afzonderlijk worden gecontroleerd.
+
 ## 16. HTTP-integratietests
 
 De rate-limitblokkades zijn voor alle negen beveiligde authenticatie-endpoints gecontroleerd.
@@ -670,10 +819,17 @@ Laatste validatie: 17 december 2026.
 | HTTP sessie-invalidatie | 9/9 geslaagd |
 | Auditregistratie statuswijzigingen | Geslaagd |
 | Cleanup tijdelijke HTTP-testgegevens | Geslaagd |
-| Concurrencytests | 3/3 geslaagd |
+| Rate-limit concurrencytests | 3/3 geslaagd |
 | HTTP rate-limitblokkades | 9/9 geslaagd |
+| Authenticatietoken-tests | 7/7 scenario's geslaagd |
+| Authenticatietoken-controles | 84/84 geslaagd |
+| Authenticatietoken workerprocessen | 100 |
+| Authenticatietoken workerfouten | 0 |
+| Tokeninvalidatie bij suspensie | Geslaagd |
+| Transactionele rollback | Geslaagd |
+| Cleanup tijdelijke token-testgegevens | 70 records verwijderd |
 | PHP-syntaxcontrole | Geslaagd |
-| Git diff whitespacecontrole | Geslaagd |
+| Git diff whitespacecontrole | Geslaagd voor gevolgde bestanden |
 | Oude niet-atomaire rate limiter | Verwijderd |
 
 Alle resultaten hebben betrekking op LOCAL.
@@ -706,6 +862,59 @@ Aanvullend zijn het uitloggen van sessie C, afwijzing van het oude CSRF-token en
 
 De tijdelijke gebruiker, het persoonlijke account en alle bijbehorende testrecords zijn na afloop gecontroleerd verwijderd. Algemene rate-limitingrecords zonder gebruikers-ID zijn behouden.
 
+### 17.2 Authenticatietoken-tests
+
+Op 17 december 2026 is de volledige testset succesvol
+uitgevoerd in LOCAL.
+
+| Scenario | Succesvolle acties | Afgewezen acties | Workerfouten | Resultaat |
+|---|---:|---:|---:|---|
+| A | 1 | 19 | 0 | Geslaagd |
+| B | 1 | 19 | 0 | Geslaagd |
+| C | 1 | 19 | 0 | Geslaagd |
+| D | 1 | 19 | 0 | Geslaagd |
+| F | 1 | 19 | 0 | Geslaagd |
+| **Totaal** | **5** | **95** | **0** | **Geslaagd** |
+
+Bij scenario F is de aanvraag voor een vervangend
+wachtwoordhersteltoken als eerste succesvol verwerkt.
+
+Alle wachtwoordwijzigingen met het oorspronkelijke token
+zijn terecht afgewezen. De oorspronkelijke wachtwoordhash
+en session version zijn ongewijzigd gebleven.
+
+De omgekeerde transactievolgorde wordt ondersteund door
+de test, maar is tijdens deze uitvoering niet waargenomen.
+
+Scenario H heeft bevestigd dat openstaande resettokens bij
+suspensie ongeldig worden en na heractivering ongeldig
+blijven.
+
+Scenario I heeft bevestigd dat een rollback de oorspronkelijke
+gebruikersstatus, session version, tokenvaliditeit,
+tokenvervaldatum en auditregistratie herstelt.
+
+| Scenario | Verwijderde testrecords |
+|---|---:|
+| A | 9 |
+| B | 10 |
+| C | 12 |
+| D | 13 |
+| F | 13 |
+| H/I | 13 |
+| **Totaal** | **70** |
+
+Na de authenticatietoken-tests zijn alle negen functionele
+authenticatieregressietests opnieuw succesvol uitgevoerd.
+
+Alle 134 functionele controles zijn geslaagd.
+
+De eerdere onderbreking door de Hostinger-limiet voor
+databaseverbindingen is niet aangemerkt als een functionele
+fout in de authenticatie-implementatie.
+
+Stap 62.4 is functioneel geaccepteerd voor LOCAL.
+
 ## 18. Geïntegreerde beveiligingscontrole — stap 62
 
 | Stap | Onderwerp | Status |
@@ -713,7 +922,7 @@ De tijdelijke gebruiker, het persoonlijke account en alle bijbehorende testrecor
 | 62.1 | Geïntegreerd beveiligingsplan | Afgerond |
 | 62.2 | Atomaire rate limiting | Afgerond in LOCAL |
 | 62.3 | Permanente sessie-invalidatie bij gebruikerssuspensie | Afgerond in LOCAL |
-| 62.4 | Token concurrency en transacties | Open |
+| 62.4 | Token concurrency en transacties | Afgerond in LOCAL |
 | 62.5 | Google OAuth-beveiliging | Open |
 | 62.6 | Omgevingsconfiguratie en isolatie | Open |
 | 62.7 | Geïntegreerde regressie- en beveiligingstests | Open |
@@ -729,7 +938,7 @@ De tijdelijke gebruiker, het persoonlijke account en alle bijbehorende testrecor
 - Het toekomstige beheerportaal moet gebruikmaken van deze service en voorzien in autorisatie en registratie van de uitvoerende beheerder.
 - Sessie-invalidatie vindt plaats bij de eerstvolgende server-side sessievalidatie. Reeds lopende requests worden niet automatisch afgebroken.
 - Gelijktijdige statuswijzigingen en eventuele fouten tijdens auditregistratie zijn nog niet afzonderlijk getest.
-- De geldigheid van eerder uitgegeven wachtwoordhersteltokens na suspensie en heractivering moet aanvullend worden beoordeeld.
+- Permanente invalidatie van eerder uitgegeven wachtwoordhersteltokens bij suspensie en heractivering is geïmplementeerd en gevalideerd in LOCAL.
 - Gebruikerssuspensie staat los van suspensie van een commercieel account en de bijbehorende API-keyrechten.
 - Server-side sessie-isolatie tussen omgevingen moet worden gevalideerd.
 
@@ -753,8 +962,24 @@ De tijdelijke gebruiker, het persoonlijke account en alle bijbehorende testrecor
 
 ### Tokens en transacties
 
-- Gelijktijdige verificatie- en wachtwoordherstelverzoeken moeten aanvullend worden getest.
-- Locking, tokenconsumptie en gebruikersstatuswijzigingen moeten gezamenlijk worden beoordeeld.
+- De belangrijkste gelijktijdige verificatie- en
+  wachtwoordherstelverzoeken zijn succesvol getest in LOCAL.
+- Locking, tokenconsumptie en gebruikersstatuswijzigingen
+  zijn gezamenlijk beoordeeld.
+- Bij scenario F is de transactievolgorde waarbij
+  tokenvervanging als eerste plaatsvindt succesvol getest.
+  De omgekeerde volgorde is niet afzonderlijk waargenomen.
+- Gelijktijdige e-mailverificatie versus tokenvervanging
+  en gelijktijdig wachtwoordherstel versus gebruikerssuspensie
+  zijn niet als afzonderlijke gemengde concurrencytests
+  uitgevoerd.
+- Geforceerde fouten tijdens auditregistratie zijn niet
+  afzonderlijk getest.
+- De normale transactionele rollback is succesvol gevalideerd.
+- De LOCAL-databasegebruiker heeft een limiet van 500 nieuwe
+  databaseverbindingen per uur.
+- De databaseverbindingslimieten en transactionele werking
+  moeten voor TEST en PROD worden gevalideerd.
 
 ### Deployment
 
