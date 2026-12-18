@@ -89,6 +89,18 @@ $routes = [
 
     '/api/keys/revoke.php' =>
         __DIR__ . '/../api/keys/revoke.php',
+    '/api/keys/origins/list.php' =>
+        __DIR__ . '/../api/keys/origins/list.php',
+    '/api/keys/origins/add.php' =>
+        __DIR__ . '/../api/keys/origins/add.php',
+    '/api/keys/origins/remove.php' =>
+        __DIR__ . '/../api/keys/origins/remove.php',
+    '/api/keys/datasets/list.php' =>
+        __DIR__ . '/../api/keys/datasets/list.php',
+    '/api/keys/datasets/add.php' =>
+        __DIR__ . '/../api/keys/datasets/add.php',
+    '/api/keys/datasets/remove.php' =>
+        __DIR__ . '/../api/keys/datasets/remove.php',
 ];
 
 //--------------------------------------------------

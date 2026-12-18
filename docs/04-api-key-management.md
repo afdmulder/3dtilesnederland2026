@@ -550,3 +550,132 @@ Geen nieuwe migraties, Cloudflare-deployments of TEST-/PROD-wijzigingen waren no
 ### Vervolg
 
 Stap 67 — Origin- en datasetrechten: validatie, account- en planrechten, originquota en transactionele synchronisatiequeue. Daarna volgen Cloudflare KV-integratie (68), queueverwerking en reconciliatie (69), Worker-integratie (70) en de resterende acceptatiestappen.
+
+---
+
+## Implementatieverslag stap 67 — Origin- en datasetrechten
+
+**Datum:** 18 december 2026
+
+**Status:** technisch geaccepteerd binnen de geteste LOCAL-scope; integrale service- en HTTP-regressietests geslaagd.
+
+### Gerealiseerde componenten
+
+| Bestand | Verantwoordelijkheid |
+|---|---|
+| lib/OriginValidator.php | Validatie, normalisatie en ontwikkelaarspresets |
+| lib/ApiKeyAccessService.php | Lezen, toevoegen en verwijderen van origins en datasetrechten |
+| lib/ApiKeyAccessRequest.php | Gemeenschappelijke HTTP-afhandeling van toegangsrechten |
+| api/keys/origins/ | Drie origin-endpoints |
+| api/keys/datasets/ | Drie dataset-endpoints |
+| scripts/dev-router.php | Zes aanvullende expliciete LOCAL-routes |
+
+### Originvalidatie en presets
+
+Origins worden canoniek opgeslagen als scheme, hostname en optionele poort. Scheme en hostname worden naar lowercase genormaliseerd; standaardpoorten en een afsluitende slash worden verwijderd. HTTPS is vereist, behalve voor localhost, 127.0.0.1 en [::1], waar HTTP ook is toegestaan. Poorten moeten tussen 1 en 65535 liggen. Internationale domeinnamen moeten in ASCII/Punycode worden aangeboden.
+
+Wildcards, paden, querystrings, fragmenten, gebruikersinformatie, niet-loopback-IP-adressen en ongeldige tekens worden geweigerd. Er vindt geen DNS-controle plaats. Een origin is een exacte combinatie van scheme, host en poort; CORS is geen zelfstandige authenticatiebeveiliging tegen niet-browserclients.
+
+| Preset | Origin |
+|---|---|
+| cesium_sandcastle | https://sandcastle.cesium.com |
+| localhost | http://localhost |
+| localhost_vite | http://localhost:5173 |
+| localhost_8080 | http://localhost:8080 |
+| localhost_3000 | http://localhost:3000 |
+
+Presets zijn optionele keuzes voor het toekomstige portaal. Ze worden niet automatisch toegekend en tellen na toevoeging mee voor het dynamische originquota. Het DATA-plan heeft momenteel tien origins per key. Een andere geldige lokale poort kan handmatig worden toegevoegd.
+
+### Datasetrechten
+
+De catalogus wordt dynamisch uit de database gelezen; datasetcodes zijn niet hardcoded. Een nieuwe toekenning vereist een actief datasetrecord, een gepubliceerde actuele versie en een toekenning aan het geldige abonnementsplan. Datasetcodes worden getrimd en naar lowercase genormaliseerd. Rechten worden aan de dataset toegekend, niet aan een specifieke versie.
+
+Bestaande toekenningen blijven zichtbaar en verwijderbaar wanneer een dataset niet langer beschikbaar of toegestaan is. Nieuwe catalogusitems worden niet automatisch aan bestaande keys toegekend. De vier bestaande datasets zijn tijdens deze implementatie niet gewijzigd.
+
+Toegekende rechten zijn niet hetzelfde als effectieve rechten. De toekomstige synchronisatie moet de toekenningen combineren met actuele key-, account-, abonnements- en datasetstatus. Wijzigingen in publicatie of planrechten moeten eveneens leiden tot herberekening en synchronisatie van de getroffen keys.
+
+### Autorisatie, quota en levenscyclus
+
+- Owner, editor en viewer mogen de toekenningen van keys binnen hun eigen account raadplegen; alleen owners mogen muteren.
+- Nieuwe toekenningen vereisen geldige API-abonnementsrechten en een niet-verlopen, niet-ingetrokken key. Inactieve keys mogen worden voorbereid.
+- Bij FREE of een verlopen abonnement blijven lezen en verwijderen mogelijk voor bevoegde gebruikers. Ook verlopen keys kunnen rechten verliezen.
+- Een dubbele toevoeging of verwijdering van een ontbrekende toekenning is een no-op. Een dubbele toevoeging verruimt geen rechten en is ook toegestaan bij bereikt quota of verlopen rechten, zolang de key niet revoked is.
+- Revoked keys blijven leesbaar, maar elke mutatie wordt geweigerd, inclusief no-ops.
+- Het verwijderen van de laatste origin of dataset verandert de keystatus niet.
+- Het originquota wordt uit het abonnementsplan gelezen en onder accountvergrendeling gecontroleerd. Er is geen afzonderlijk numeriek datasetquota.
+
+### HTTP-endpoints
+
+Alle onderstaande routes vallen onder `/api/keys/` en zijn uitsluitend beschikbaar in LOCAL via de PHP-ontwikkelserver.
+
+| Endpoint | Methode | Parameters | Autorisatie |
+|---|---|---|---|
+| origins/list.php | GET | account_id, uuid | Member |
+| origins/add.php | POST | account_id, uuid, origin | Owner |
+| origins/remove.php | POST | account_id, uuid, origin | Owner |
+| datasets/list.php | GET | account_id, uuid | Member |
+| datasets/add.php | POST | account_id, uuid, dataset_code | Owner |
+| datasets/remove.php | POST | account_id, uuid, dataset_code | Owner |
+
+De bestaande ApiKeyRequest verzorgt authenticatie, sessiecontrole, toegestane velden en CSRF bij POST. POST gebruikt JSON met een positief geheel getal voor account_id. GET accepteert een canonieke positieve decimale waarde. De sessieversie komt uit de server-side sessie. Alle succesvolle acties retourneren HTTP 200 met de actuele lijst van toegekende origins of datasets; de originlijst bevat ook de ontwikkelaarspresets. Er worden geen oorspronkelijke API-keys of hashes geretourneerd.
+
+| HTTP | Foutcode of categorie |
+|---:|---|
+| 400 | INVALID_REQUEST; ongeldige JSON of invoer |
+| 401 | UNAUTHENTICATED |
+| 403 | INVALID_CSRF_TOKEN, ACCESS_DENIED, API_ACCESS_DENIED, DATASET_ACCESS_DENIED |
+| 404 | API_KEY_NOT_FOUND |
+| 405 | METHOD_NOT_ALLOWED |
+| 409 | API_KEY_REVOKED, API_KEY_EXPIRED, ORIGIN_QUOTA_EXCEEDED |
+| 413 | PAYLOAD_TOO_LARGE |
+| 415 | Ongeldig content-type |
+| 500 | INTERNAL_ERROR |
+| 503 | API_KEYS_UNAVAILABLE buiten de toegestane omgeving |
+
+### Transactionele veiligheid en concurrency
+
+Mutaties vereisen een actieve PDO-transactie. De HTTP-laag commit vóór de succesresponse en voert rollback uit bij fouten. Elke daadwerkelijke wijziging van een origin of dataset verhoogt sync_version exact eenmaal, schrijft een pending queue-item en registreert een audit-event in dezelfde transactie. Origins en datasets delen dezelfde synchronisatieversiereeks. No-ops wijzigen de versie, queue en audit niet.
+
+Audit-events: api_key.origin_added, api_key.origin_removed, api_key.dataset_added en api_key.dataset_removed. Metadata bevat account_id, sync_version en de betrokken origin of datasetcode.
+
+Atomiciteit is gecontroleerd voor alle vier mutaties met een dubbele queueversie (databaseconstraint) en gesimuleerde auditfouten. Rollback herstelde de key, queue, audit en beide soorten toekenningen. Normale mutaties na foutinjectie slaagden.
+
+De concurrencytests gebruiken afzonderlijke PHP-processen en PDO-verbindingen onder READ COMMITTED. Elf scenario's omvatten de laatste originslot, dubbele toevoegingen en verwijderingen, gecombineerde origin- en datasetmutaties, toevoegen gevolgd door verwijderen, rollback met wachtende mutatie, onafhankelijke accounts en intrekking gevolgd door datasettoekenning. De geteste eindtoestanden en pending versiereeksen waren correct. Dit is geen bewijs dat alle mogelijke deadlocks uitgesloten zijn.
+
+### Testresultaten en regressie
+
+| Testscript | Geslaagd | Mislukt |
+|---|---:|---:|
+| test-origin-validator.php | 255 | 0 |
+| test-api-key-access-service.php | 114 | 0 |
+| test-api-key-dataset-service.php | 86 | 0 |
+| test-api-key-access-atomicity.php | 110 | 0 |
+| test-api-key-access-concurrency.php | 86 | 0 |
+| test-api-key-access-http.php | 202 | 0 |
+| Totaal stap 67 | 853 | 0 |
+
+De integrale serviceregressie omvatte 433 bestaande en 651 nieuwe controles (1084/1084). De bestaande HTTP-regressie slaagde met 161/161. De nieuwe HTTP-tests controleerden alle zes routes, authenticatie, methoden, CSRF, invoer, accountisolatie, presets, quota, datasetrechten, statusovergangen, queue, audit en sessie-invalidatie. Organisatierollen zijn op serviceniveau getest en niet opnieuw integraal via HTTP.
+
+De functionele en atomiciteitstests rapporteerden nul resterende tijdelijke records. De concurrencytests bevestigden cleanup van beide accounts en beide tijdelijke datasets. De nieuwe HTTP-test verwijderde 95 accountgerelateerde fixturerecords en bevestigde datasetcleanup. De bestaande HTTP-regressie verwijderde 58 fixturerecords. Anonieme rate-limitregistraties worden niet breed verwijderd; AUTO_INCREMENT-tellers kunnen toenemen. Geforceerde procesonderbreking kan tijdelijke fixtures achterlaten.
+
+### Cumulatieve testresultaten fase 4
+
+| Stap | Geslaagd | Mislukt |
+|---|---:|---:|
+| 64 — API-keygenerator | 47 | 0 |
+| 65 — Autorisatie en abonnementen | 161 | 0 |
+| 66 — API-keymanagement | 547 | 0 |
+| 67 — Origin- en datasetrechten | 853 | 0 |
+| Totaal | 1608 | 0 |
+
+Herhaalde regressietests zijn niet dubbel meegeteld.
+
+### Acceptatie en beperkingen
+
+Stap 67 is technisch geaccepteerd binnen de geteste LOCAL-scope. Er zijn geen openstaande fouten in de uitgevoerde tests. Geen nieuwe databasemigraties, wijzigingen aan bestaande authenticatie- of API-keyservices, externe Cloudflare-aanroepen of TEST-/PROD-deployments waren nodig.
+
+De tests vormen geen volledige penetratietest. Pending queue-items bewijzen uitsluitend dat synchronisatie is aangevraagd; zij bewijzen geen KV-write, wereldwijde propagatie of effectieve Worker-autorisatie. De foutafhandeling buiten LOCAL en productieacceptatie blijven open.
+
+### Vervolg
+
+Stap 68 — Cloudflare KV-integratie: beveiligde toegang tot de TEST-namespace, veilige configuratie, effectieve rechten en gecontroleerde KV-operaties. Daarna volgen queueverwerking, retries en reconciliatie (69), Worker v0.3.0 (70), integratie- en beveiligingstests (71) en documentatie en acceptatie (72). PROD blijft ongemoeid.
