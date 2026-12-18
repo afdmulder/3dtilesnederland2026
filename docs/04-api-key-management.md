@@ -679,3 +679,106 @@ De tests vormen geen volledige penetratietest. Pending queue-items bewijzen uits
 ### Vervolg
 
 Stap 68 — Cloudflare KV-integratie: beveiligde toegang tot de TEST-namespace, veilige configuratie, effectieve rechten en gecontroleerde KV-operaties. Daarna volgen queueverwerking, retries en reconciliatie (69), Worker v0.3.0 (70), integratie- en beveiligingstests (71) en documentatie en acceptatie (72). PROD blijft ongemoeid.
+
+
+## Stap 68 — Cloudflare KV-integratie (18 december 2026)
+
+### Scope en infrastructuur
+
+De PHP-backend kan zelfstandig records lezen, schrijven en verwijderen in de bestaande Cloudflare TEST-namespace `3dtilesnederland-api-keys-test` (binding `API_KEYS`). De namespace-ID is `fe8156715abd4e98adab85ab9eca8b20`. De bestaande Worker `3dtilesnederland-api-test`, het domein `api-test.3dtiles.nl` en de private R2-bucket blijven ongewijzigd. MariaDB blijft de gezaghebbende gegevensbron. Er is geen databasequery per tile-request en er zijn geen nieuwe migraties of Composer-packages nodig.
+
+### Account API-token
+
+In het Cloudflare-dashboard is via Account API tokens een afzonderlijk token `3dtilesnederland-kv-test` aangemaakt met uitsluitend Workers KV Storage Read en Write. Er zijn geen aanvullende R2-, DNS- of Worker-deploymentrechten toegekend. Het token heeft geen vervaldatum en geen IP-filter. Deze keuze voorkomt uitval door onverwacht verlopen credentials, maar vereist veilige opslag, handmatige rotatie en intrekking bij vermoeden van uitlekken.
+
+De beschikbare resourcekeuze voor KV was Entire Account; individuele KV-namespaces konden in het getoonde configuratiescherm niet worden geselecteerd. Het token zelf is dus niet technisch beperkt tot TEST. De expliciete namespacecontrole in PHP voorkomt onbedoelde toegang vanuit deze service, maar beperkt misbruik van een gelekt token niet. Voor productie moet deze afweging opnieuw worden beoordeeld.
+
+### Configuratie en omgevingsscheiding
+
+De bestaande `config/bootstrap.php` blijft ongewijzigd. De loader selecteert en valideert de applicatieomgeving en database-identiteit en publiceert de configuratievariabelen. De lokale `.env` bevat:
+
+```ini
+CLOUDFLARE_ACCOUNT_ID=
+CLOUDFLARE_KV_NAMESPACE_ID=
+CLOUDFLARE_API_TOKEN=
+```
+
+Bovenstaande waarden zijn bewust weggelaten; `.env.example` bevat uitsluitend lege placeholders. De echte waarden worden lokaal ingevuld. `.env`, `.env.test` en `.env.prod` worden door Git genegeerd. Voor `.env` is chmod 600 uitgevoerd; dezelfde rechten zijn aanbevolen voor de overige geheime bestanden. De TEST- en PROD-deploymentconfiguratie is niet uitgebreid met Cloudflare-credentials. Gebruik geen VITE_-prefix en publiceer geen tokens, configuratiedumps of requestheaders.
+
+De constructor van `lib/CloudflareKvService.php` accepteert voorlopig uitsluitend APP_ENV=local en exact het vastgelegde account-ID en TEST-namespace-ID. Een ontbrekend of ongeldig token en ontbrekende cURL-extensie leiden tot een exception. De constructor doet geen netwerkrequest. De lokale configuratie en een afzonderlijke read-only REST-aanroep naar de namespace-metadata zijn succesvol gecontroleerd: HTTP 200, cURL-code 0, success true en de verwachte naam en ID.
+
+### CloudflareKvService
+
+De service gebruikt PHP cURL en de officiële REST API, met vaste HTTPS-basis-URL `https://api.cloudflare.com/client/v4`. De value-operaties gebruiken `/accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key}`. De sleutel is exact 64 lowercase hexadecimale tekens (SHA-256); de oorspronkelijke API-key wordt niet opgeslagen in KV.
+
+| Publieke methode | Gedrag |
+|---|---|
+| `__construct()` | Configuratie valideren en URL initialiseren |
+| `get(string $key): ?array` | JSON-object ophalen; HTTP 404 retourneert null |
+| `put(string $key, array $value): void` | Associatieve array als JSON-object schrijven |
+| `delete(string $key): void` | Record verwijderen |
+
+PUT weigert lijsten (ook een lege array) en niet-serialiseerbare waarden. GET vereist een JSON-object en decodeert dit naar een associatieve array. De JSON-dieptelimiet is 64. PUT en DELETE vereisen zowel een succesvolle HTTP-status als een JSON-response met success strikt true. De service valideert transport en JSON-vorm, niet de inhoudelijke toegangsrechten.
+
+### Transport en foutafhandeling
+
+- Connectietimeout 10 seconden; totale requesttimeout 30 seconden.
+- HTTPS-only, TLS-peer- en hostnamevalidatie verplicht; redirects en verbose logging uitgeschakeld.
+- Bearer-authenticatie via requestheader; JSON-content-type bij PUT.
+- cURL-handle wordt in finally gesloten.
+- Transportfouten bevatten een numerieke cURL-code; niet-succesvolle HTTP-statussen worden als exceptioncode meegegeven.
+- Ongeldige JSON of ontbrekende success-indicator veroorzaakt een exception. Responsebody en token worden niet opgenomen in de eigen foutmeldingen.
+- Geen automatische retries in deze service. Retrybeleid, backoff, foutregistratie en herstel horen bij stap 69.
+
+GET behandelt momenteel iedere HTTP 404 als afwezig record. De integratietest bevestigt dit voor een werkelijk ontbrekende key in de juiste namespace, maar onderscheidt niet alle mogelijke oorzaken van een 404. Bij verdere synchronisatieontwikkeling moet deze beperking worden meegenomen. De lokale tests controleren responsevalidators rechtstreeks en simuleren niet de volledige HTTP-transportlaag.
+
+### Voorgesteld KV-recordcontract voor stap 69
+
+```json
+{
+    "account_id": 123,
+    "api_key_id": "550e8400-e29b-41d4-a716-446655440000",
+    "sync_version": 1,
+    "active": true,
+    "allowed_origins": ["https://sandcastle.cesium.com", "http://localhost:5173"],
+    "allowed_datasets": ["buildings_nl", "trees_nl"],
+    "expires_at": "2027-01-18T00:00:00Z"
+}
+```
+
+Dit is het afgesproken ontwerp, nog geen automatisch uit MariaDB opgebouwde payload. api_key_id is de publieke UUID; sync_version komt uit MariaDB. Geen oorspronkelijke key, klantnaam of e-mailadres in de payload. De effectieve vervaldatum is bij geldige toegang de vroegste van de eventuele keyvervaldatum en het einde van de abonnementsperiode, in UTC ISO 8601. Effectieve rechten moeten actuele account-, key-, abonnements- en datasetstatus combineren. De vier bestaande autorisatievelden blijven behouden voor compatibiliteit met de geïnventariseerde Worker v0.2.0. De actieve deployment moet nog worden vergeleken met de repositorybroncode.
+
+### Testresultaten
+
+| Testscript | Geslaagd | Mislukt |
+|---|---:|---:|
+| test-cloudflare-kv-service.php | 82 | 0 |
+| test-cloudflare-kv-integration.php | 10 | 0 |
+| Totaal stap 68 | 92 | 0 |
+
+De lokale tests gebruiken fictieve credentials en voeren geen beoogde netwerkrequests uit. Dekking: configuratie 21, keyvalidatie 28, JSON-input 7, HTTP-statusvalidatie 15 en mutation responses 11. Private validators worden via Reflection getest. PHP-syntax en initialisatie zijn succesvol gecontroleerd.
+
+De echte TEST-integratietest bevestigde generatie van een tijdelijke hash, initiële afwezigheid, PUT, exacte GET-inhoud, wijziging van sync_version, opnieuw GET, deactivering, controle van deactivering, DELETE en bevestigde afwezigheid. Het testrecord had geen toegestane origins of datasets. Het script gebruikt begrensde hercontroles, wachttijd tussen mutaties en cleanup in finally. Alle tien controles slaagden. De bestaande klantregistraties waren geen doel van deze test.
+
+KV is eventually consistent. Een succesvolle REST-write of REST-read bewijst geen onmiddellijke wereldwijde Worker-propagatie. Geforceerde procesonderbreking of een netwerkstoring tijdens cleanup kan tijdelijke records achterlaten. Een succesvolle write gevolgd door een timeout kan een onzekere uitkomst hebben; stap 69 moet hiermee rekening houden.
+
+### Regressie en cumulatieve resultaten
+
+De bestaande databaseverbinding is opnieuw succesvol getest: LOCAL, MariaDB 12.3.4, utf8mb4, utf8mb4_unicode_ci, TLS actief (TLS_AES_256_GCM_SHA384), 27 databaseobjecten (tabellen en views). De diff van `.env.example` bevat uitsluitend lege Cloudflare-placeholders. De volledige eerdere functionele suites zijn niet opnieuw uitgevoerd, omdat de bestaande PHP-services niet zijn gewijzigd.
+
+| Stap | Geslaagd | Mislukt |
+|---|---:|---:|
+| 64 — API-keygenerator | 47 | 0 |
+| 65 — Autorisatie en abonnementen | 161 | 0 |
+| 66 — API-keymanagement | 547 | 0 |
+| 67 — Origin- en datasetrechten | 853 | 0 |
+| 68 — Cloudflare KV-integratie | 92 | 0 |
+| Totaal fase 4 | 1700 | 0 |
+
+Handmatige configuratie-, metadata- en databasecontroles zijn niet als extra geautomatiseerde assertions meegeteld. De cumulatieve stand is geen nieuwe integrale regressierun.
+
+### Acceptatie en vervolg
+
+De technische KV-integratie is geaccepteerd binnen de geteste LOCAL/Cloudflare TEST-scope. Er zijn geen openstaande fouten in de uitgevoerde tests. Definitieve Git-controle en commit volgen na deze documentatie-update. Geen PROD-aanroepen of Worker-deployment waren onderdeel van stap 68.
+
+Stap 69 realiseert ApiKeySyncService, effectieve rechten, verwerking van de transactionele queue, retries/backoff, herstel van vastgelopen verwerking, foutsignalering en reconciliatie. Voorkom dat oudere writes nieuwere rechten overschrijven; sync_version alleen is daarvoor geen garantie. Wijzigingen in account-, abonnements- en datasetstatus moeten ook worden verwerkt. Bij een verlopen of ingetrokken Cloudflare-token kunnen bestaande Worker-records blijven functioneren terwijl intrekkingen niet meer worden gesynchroniseerd; dit vereist monitoring en herstel. Stap 70 behandelt Worker v0.3.0, stap 71 integratie- en beveiligingstests en stap 72 definitieve documentatie en acceptatie. Wereldwijde propagatie, effectieve Worker-autorisatie en productieacceptatie blijven open.
