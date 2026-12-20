@@ -1159,3 +1159,201 @@ De volledige databasegestuurde autorisatieketen, daadwerkelijke intrekking via s
 De eerder beschreven deployment-aandachtspunten blijven van toepassing voor zover zij nog niet zijn afgehandeld. Rotatie van de gedeeltelijk zichtbare testkey wordt meegenomen bij de gecontroleerde opruimwerkzaamheden.
 
 Productieacceptatie blijft afzonderlijk.
+
+## Stap 71 — End-to-endintegratie en beveiligingscontrole
+
+Afgerond op 20 december 2026.
+
+### End-to-endintegratie
+
+De volledige databasegestuurde autorisatieketen is
+succesvol getest met:
+
+scripts/test-api-key-end-to-end.php
+
+De test maakt gebruik van de bestaande services,
+een exclusieve synchronisatielock en een geïsoleerde
+tijdelijke synchronisatiequeue.
+
+De volgende onderdelen zijn daadwerkelijk geïntegreerd:
+
+- API-keygeneratie en SHA-256-hashing.
+- Gebruikers, accounts en abonnementen.
+- Origin- en datasetrechten.
+- Transactionele synchronisatiequeue.
+- Verwerking van superseded synchronisatiejobs.
+- Cloudflare KV-synchronisatie.
+- Cloudflare Worker v0.3.0.
+- R2-objectlevering.
+- Live HTTP-autorisatie.
+- Gecontroleerde cleanup.
+
+Er is geen handmatige KV-registratie nodig voor
+databasegestuurde API-keys.
+
+### Levenscyclus API-key
+
+| Synchronisatieversie | Wijziging | HTTP |
+|---:|---|---:|
+| 3 | Initiële geautoriseerde toegang | 200 |
+| 4 | Origin verwijderen | 403 |
+| 5 | Origin herstellen | 200 |
+| 6 | Dataset verwijderen | 403 |
+| 7 | Dataset herstellen | 200 |
+| 8 | API-key deactiveren | 401 |
+| 9 | API-key heractiveren | 200 |
+| 10 | API-key definitief intrekken | 401 |
+
+Bij iedere wijziging zijn de effectieve configuratie,
+synchronisatiequeue, databaseversie, KV-payload en
+daadwerkelijke HTTP-response gecontroleerd.
+
+Een definitief ingetrokken API-key kan niet opnieuw
+worden geactiveerd.
+
+### Integratietestresultaten
+
+| Testversie | Geslaagd | Mislukt |
+|---|---:|---:|
+| Fixtures en cleanup | 11 | 0 |
+| Cloudflare-integratie | 27 | 0 |
+| Dynamische toegangsrechten | 51 | 0 |
+| Volledige levenscyclus | 71 | 0 |
+
+De definitieve testversie bevat 71 controles.
+De eerdere versies worden niet aanvullend meegeteld
+in de formele teststand.
+
+### Beveiligingscontrole
+
+De volgende instellingen zijn gecontroleerd:
+
+- Het lokale .env-bestand is uitgesloten van Git.
+- Alleen .env.example wordt gevolgd door Git.
+- Correcte Cloudflare TEST-bindings voor KV en R2.
+- Custom domain api-test.3dtiles.nl.
+- workers.dev uitgeschakeld.
+- Preview URLs uitgeschakeld.
+- Workers Logs ingeschakeld.
+- Invocation logs uitgeschakeld.
+- Traces uitgeschakeld.
+- Geen externe observability-exports zichtbaar.
+- De oude verloren Demo Customer-key is verwijderd.
+
+De vier overige handmatige KV-testrecords blijven
+beschikbaar voor de bestaande live regressietests.
+
+### Definitieve regressiecontrole
+
+| Onderdeel | Geslaagd | Mislukt |
+|---|---:|---:|
+| End-to-endintegratie | 71 | 0 |
+| Live Worker-regressietest | 48 | 0 |
+| Lokale Worker-regressietest | 113 | 0 |
+
+De lokale Worker-tests bevatten geen overgeslagen tests.
+
+De gesimuleerde KV- en R2-storingen resulteren in
+generieke foutmeldingen zonder gevoelige details.
+
+### Cleanup
+
+De tijdelijke databasefixtures, KV-records en
+R2-objecten zijn gecontroleerd verwijderd.
+
+De aanvullende databasecontrole bevestigt:
+
+- Geen herkenbare tijdelijke gebruikers.
+- Geen herkenbare tijdelijke accounts.
+- Geen tijdelijke subscription plans.
+- Geen tijdelijke datasets.
+- Geen tijdelijke datasetversies.
+- Een volledig lege permanente synchronisatiequeue.
+
+De R2 TEST-bucket bevat uitsluitend de verwachte
+top-level prefixes:
+
+- buildings_nl/
+- demo/
+- forests_nl/
+- ommoord/
+- streetlights_nl/
+- trees_nl/
+
+Deze prefixes blijven bewust beschikbaar voor
+regressietests en verdere ontwikkeling.
+
+De vier DATA-testdatasets bevatten tijdelijke
+Ommoord-testdata en nog geen definitieve landelijke
+datasets.
+
+## Stap 72 — Formele acceptatie fase 4
+
+### Definitieve teststand
+
+| Onderdeel | Geslaagd | Mislukt |
+|---|---:|---:|
+| Stappen 64 t/m 69 | 2555 | 0 |
+| Live baseline Worker v0.2.0 | 8 | 0 |
+| Lokale Worker-tests v0.3.0 | 113 | 0 |
+| Live API-tests v0.3.0 | 48 | 0 |
+| Definitieve end-to-endintegratie | 71 | 0 |
+| Totaal fase 4 | 2795 | 0 |
+
+Inclusief tussentijdse integratietests en de laatste
+herhaalde regressieruns bedraagt het geregistreerde
+aantal geslaagde testuitvoeringen 3045.
+
+Handmatige controles zijn niet aanvullend meegeteld.
+
+### Bekende beperkingen en productievoorwaarden
+
+- Cloudflare KV is eventually consistent.
+- Intrekking van toegangsrechten is niet gegarandeerd
+  onmiddellijk wereldwijd effectief.
+- CORS is geen zelfstandige beveiligingsgrens tegen
+  niet-browserclients.
+- API-keys in URL-paden vereisen zorgvuldige omgang
+  met logging en monitoring.
+- De gedeeltelijk zichtbare oorspronkelijke
+  3DCityTour-testkey moet nog worden geroteerd.
+- De Cloudflare KV-beheertoken heeft accountbrede
+  KV-rechten. De applicatie beperkt het gebruik tot
+  de expliciet geconfigureerde TEST-namespace.
+- URL-normalisatie kan voorafgaan aan padvalidatie.
+- Publicatieprefixes mogen uitsluitend bedoelde
+  bestanden bevatten.
+- HTTP Range-ondersteuning is nog niet geïmplementeerd.
+- Caching, rate limiting en bescherming tegen
+  overmatig gebruik moeten verder worden uitgewerkt.
+- De legacy Ommoord-route moet vóór productie worden
+  beoordeeld.
+- Automatische synchronisatie en reconciliation
+  moeten bij deployment operationeel worden ingericht.
+- Wijzigingen in abonnementen, accountstatus en
+  datasetpublicaties moeten worden aangesloten op
+  de synchronisatieketen.
+- Definitieve landelijke datasets worden in een
+  volgende fase gepubliceerd.
+- Productieconfiguratie en productieacceptatie
+  worden afzonderlijk uitgevoerd.
+
+### Acceptatiebesluit
+
+Fase 4 is technisch geaccepteerd binnen de geteste
+LOCAL- en Cloudflare TEST-scope.
+
+De databasegestuurde API-keygeneratie, autorisatie,
+synchronisatie, datasetlevering en volledige
+API-keylevenscyclus zijn succesvol end-to-end getest.
+
+De bekende beperkingen blijven expliciete
+aandachtspunten voor de volgende ontwikkelfasen
+en productieacceptatie.
+
+Deze acceptatie is geen volledige securityaudit
+of productieacceptatie.
+
+Productie is gedurende fase 4 niet gewijzigd.
+
+Fase 4 afgerond: 20 december 2026.
