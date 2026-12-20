@@ -2,7 +2,7 @@
 # Read-only smoke tests; never print API keys or request URLs.
 set -eu
 cd "$(dirname "$0")"
-if [[ -f .env ]]; then source .env; fi
+if [[ -f ../.env ]]; then source ../.env; fi
 BASE_URL=${TILESETS_API_BASE_URL:-https://api-test.3dtiles.nl}
 [[ "$BASE_URL" == https://api-test.3dtiles.nl ]] || { echo 'Only the test endpoint is supported.'; exit 1; }
 for key in "${TILESETS_API_KEY:-}" "${CUSTOMER_API_KEY:-}"; do
@@ -15,7 +15,7 @@ check() {
   local args=()
   [[ -z "$origin" ]] || args+=(-H "Origin: $origin")
   [[ "$method" != HEAD ]] || args+=(--head)
-  if actual=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "${args[@]}" "$BASE_URL/v1/$key/$path"); then
+  if actual=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' ${args[@]+"${args[@]}"} "$BASE_URL/v1/$key/$path"); then
     if [[ "$actual" == "$expected" ]]; then printf 'PASS %s (%s)\n' "$label" "$actual"; else printf 'FAIL %s (expected %s, got %s)\n' "$label" "$expected" "$actual"; fail=1; fi
   else printf 'FAIL %s (network error)\n' "$label"; fail=1; fi
 }
