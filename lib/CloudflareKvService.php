@@ -9,6 +9,18 @@ declare(strict_types=1);
  *
  ************************************************************************/
 
+//--------------------------------------------------
+// Cloudflare KV exceptions
+//--------------------------------------------------
+
+final class CloudflareKvHttpException extends RuntimeException
+{
+}
+
+final class CloudflareKvTransportException extends RuntimeException
+{
+}
+
 final class CloudflareKvService
 {
     private const API_BASE_URL =
@@ -132,12 +144,27 @@ final class CloudflareKvService
         );
 
         //--------------------------------------------------
-        // Record does not exist
+        // Check for a missing KV record
         //--------------------------------------------------
 
         if ($response['status'] === 404) {
 
-            return null;
+            $error = json_decode(
+                $response['body'],
+                true,
+                64
+            );
+
+            if (
+                is_array($error) &&
+                ($error['success'] ?? null) === false &&
+                is_array($error['errors'] ?? null) &&
+                count($error['errors']) === 1 &&
+                ($error['errors'][0]['code'] ?? null) === 10009
+            ) {
+
+                return null;
+            }
         }
 
         //--------------------------------------------------
@@ -389,9 +416,8 @@ final class CloudflareKvService
                 !is_string($response) ||
                 $errorCode !== 0
             ) {
-
-                throw new RuntimeException(
-                    'Cloudflare transport error: ' .
+                throw new CloudflareKvTransportException(
+                    'Cloudflare transport error: ' . $errorCode,
                     $errorCode
                 );
             }
@@ -423,7 +449,7 @@ final class CloudflareKvService
 
         if ($status < 200 || $status >= 300) {
 
-            throw new RuntimeException(
+            throw new CloudflareKvHttpException(
                 'Cloudflare HTTP error: ' . $status,
                 $status
             );

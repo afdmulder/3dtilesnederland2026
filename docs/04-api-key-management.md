@@ -1,7 +1,7 @@
 # 3DTilesNederland — fase 4: API-keymanagement
 
-**Datum:** 17 december 2026  
-**Status:** implementatie in uitvoering; stappen 63–66 technisch afgerond in LOCAL. Formele acceptatie van fase 4 open.
+**Datum:** 17 december 2026 (bijgewerkt 20 december 2026)
+**Status:** implementatie in uitvoering; stappen 63–69 technisch afgerond in LOCAL/Cloudflare TEST. Formele acceptatie van fase 4 open.
 **Uitgangspunt:** fase 3 geaccepteerd voor LOCAL, commit `fbd56fb`. Productieacceptatie is nog niet uitgevoerd.
 
 ## 1. Doel en scope
@@ -96,12 +96,12 @@ De repositoryversie van Worker v0.2.0 is een reconstructie. Vergelijk deze met d
 
 ## 8. KV-structuur en synchronisatie
 
-KV Key = SHA-256-hash. Voorgestelde Value (fictief voorbeeld):
+KV Key = SHA-256-hash. Gerealiseerde Value (fictief voorbeeld; stap 69):
 
 ```json
 {
   "account_id": 5,
-  "api_key_id": 12,
+  "api_key_id": "550e8400-e29b-41d4-a716-446655440000",
   "active": true,
   "allowed_origins": ["https://sandcastle.cesium.com"],
   "allowed_datasets": ["buildings_nl"],
@@ -142,9 +142,9 @@ Exacte interfaces en endpointnamen worden per implementatiestap bepaald. AuditLo
 | 64 | API-keygeneratie en veilige opslag | Generator afgerond (`74f712a`); persistente opslag gerealiseerd in stap 66 |
 | 65 | Account- en abonnementsautorisatie | Technisch afgerond in LOCAL (`ae22a69`) |
 | 66 | API-keyservice en beheerendpoints | Technisch afgerond in LOCAL |
-| 67 | Origin- en datasetrechten | Open |
-| 68 | Cloudflare KV-integratie | Open |
-| 69 | Synchronisatie, retries en reconciliatie | Open |
+| 67 | Origin- en datasetrechten | Technisch afgerond in LOCAL (`a12e876`) |
+| 68 | Cloudflare KV-integratie | Technisch afgerond in LOCAL/Cloudflare TEST (`a63bbe9`) |
+| 69 | Synchronisatie, retries en reconciliatie | Technisch afgerond in LOCAL/Cloudflare TEST; commit volgt |
 | 70 | Worker v0.3.0, DEMO-route en intrekken keys | Open |
 | 71 | Integratie- en beveiligingstests | Open |
 | 72 | Documentatie en formele acceptatie | Open |
@@ -163,7 +163,7 @@ Ontwikkel eerst in LOCAL, met beheerendpoints voorlopig uitsluitend beschikbaar 
 - Rendering in 3DCityTour en Cesium Sandcastle; regressie van bestaande authenticatie.
 - Bestaande read-only smoke tests gescheiden houden van muterende integratietests.
 
-Nog geen nieuwe tests uitgevoerd tijdens stap 63. Formele acceptatie volgt bij stap 72; productieacceptatie blijft afzonderlijk.
+De implementatieverslagen hieronder bevatten de testresultaten per stap. Formele acceptatie volgt bij stap 72; productieacceptatie blijft afzonderlijk.
 
 ## 12. Beperkingen en vervolg
 
@@ -782,3 +782,168 @@ Handmatige configuratie-, metadata- en databasecontroles zijn niet als extra gea
 De technische KV-integratie is geaccepteerd binnen de geteste LOCAL/Cloudflare TEST-scope. Er zijn geen openstaande fouten in de uitgevoerde tests. Definitieve Git-controle en commit volgen na deze documentatie-update. Geen PROD-aanroepen of Worker-deployment waren onderdeel van stap 68.
 
 Stap 69 realiseert ApiKeySyncService, effectieve rechten, verwerking van de transactionele queue, retries/backoff, herstel van vastgelopen verwerking, foutsignalering en reconciliatie. Voorkom dat oudere writes nieuwere rechten overschrijven; sync_version alleen is daarvoor geen garantie. Wijzigingen in account-, abonnements- en datasetstatus moeten ook worden verwerkt. Bij een verlopen of ingetrokken Cloudflare-token kunnen bestaande Worker-records blijven functioneren terwijl intrekkingen niet meer worden gesynchroniseerd; dit vereist monitoring en herstel. Stap 70 behandelt Worker v0.3.0, stap 71 integratie- en beveiligingstests en stap 72 definitieve documentatie en acceptatie. Wereldwijde propagatie, effectieve Worker-autorisatie en productieacceptatie blijven open.
+
+## Stap 69 — Synchronisatie, retries en reconciliatie (20 december 2026)
+
+### Scope en gerealiseerde componenten
+
+MariaDB blijft de bron van waarheid voor API-toegang. De PHP-backend verwerkt de bestaande transactionele `api_key_sync_queue` en schrijft effectieve configuraties naar Cloudflare Workers KV TEST. De implementatie is technisch afgerond voor LOCAL; de Worker zelf is niet gewijzigd of gedeployed.
+
+| Bestand | Verantwoordelijkheid |
+|---|---|
+| `lib/ApiKeySyncService.php` | Effectieve configuratie, locking, queue, retries, recovery en reconciliatie |
+| `lib/CloudflareKvService.php` | REST-transport, getypeerde fouten en nauwkeurige herkenning van ontbrekende keys |
+| `scripts/sync-api-keys.php` | CLI-verwerking van synchronisatieopdrachten |
+| `scripts/reconcile-api-keys.php` | CLI-inspectie en inplannen van herstel |
+
+Geen nieuwe databasemigraties of dependencies. De bestaande database- en abonnementsservices worden hergebruikt.
+
+```mermaid
+flowchart LR
+    M[MariaDB] --> Q[Transactionele queue]
+    Q --> S[Synchronisatieworker]
+    S --> K[Workers KV TEST]
+    M --> I[Reconciliation worker]
+    K --> I
+    I --> Q
+```
+
+### Effectieve configuratie
+
+`buildEffectiveConfiguration()` leest een consistente database-snapshot in een zelfstandige read-only REPEATABLE READ-transactie. Het KV-contract uit stap 68 is gerealiseerd: account_id (integer), api_key_id (publieke UUID), sync_version (integer), active (boolean), allowed_origins en allowed_datasets (lijsten van strings), expires_at (UTC ISO 8601). De KV-key is de SHA-256-hash; de originele key wordt niet verzonden.
+
+Actieve toegang vereist een actieve, niet-verlopen key en geldige account- en abonnementsrechten via SubscriptionService. Voor persoonlijke accounts moet de eigenaar actief en geverifieerd zijn. Organisatieaccounts zijn onafhankelijk van de status van individuele leden. Datasetrechten zijn de doorsnede van toegewezen en actuele beschikbare datasets. Origins worden canoniek gevalideerd; lijsten worden gesorteerd. De effectieve vervaldatum is de vroegste van keyvervaldatum (indien aanwezig) en abonnementseinde. Bij geweigerde toegang wordt active false geschreven met lege rechten en vaste expires_at `2000-01-01T00:00:00Z`. Deze deterministische waarde voorkomt voortdurende afwijkingen bij reconciliatie. Inactieve en ingetrokken keys worden als geweigerde configuratie geschreven, niet routinematig verwijderd.
+
+### Exclusieve lock en queueverwerking
+
+Beide CLI-workers gebruiken dezelfde MariaDB advisory lock `3dtilesnederland:local:api-key-sync`, met GET_LOCK en wachttijd 0. De lock behoort toe aan de niet-persistente PDO-verbinding, blijft behouden bij commit/rollback en wordt bij disconnect vrijgegeven. Recursieve acquisitie en vrijgave door een andere verbinding worden geweigerd. De centrale omgevingscontrole vereist CLI, APP_ENV local en de exacte LOCAL-database. CloudflareKvService controleert afzonderlijk de TEST-configuratie.
+
+| Queue-status | Betekenis |
+|---|---|
+| pending | Beschikbaar vanaf next_attempt_at |
+| processing | Geclaimd door een worker; attempts verhoogd |
+| completed | KV-write bevestigd en databaseadministratie bijgewerkt |
+| failed | Permanente fout of pogingen uitgeput |
+| superseded | Opdracht vervangen of actuele versie al gesynchroniseerd |
+
+`claimNextJob()` claimt één beschikbare opdracht in volgorde next_attempt_at, id. Claim en eigenaarschap worden transactioneel vastgelegd. `inspectClaimedJob()` controleert versies en eigenaarschap. Een oudere opdracht wordt alleen overgeslagen bij een passende vervangende pending opdracht of wanneer de actuele versie al gesynchroniseerd is. Inconsistente toestanden leiden tot een veilige abort.
+
+`executeClaimedJob()` bouwt de actuele effectieve configuratie en schrijft deze via `synchronizeKey()`. Er blijft geen databasetransactie open tijdens het netwerkrequest. Na bevestigde write werkt `markJobCompleted()` de keyversie, last_synced_at en queueadministratie atomair bij. De werkelijk geschreven versie wordt geregistreerd; versieregressie en versies voorbij de actuele databaseversie worden geweigerd. Bij een SQL-fout na een geslaagde write blijft herstel mogelijk via de processing-status. De geserialiseerde workers voorkomen normale overlappende writes; een onzekere uitkomst van een netwerkrequest of externe writer kan niet uitsluitend met sync_version worden uitgesloten.
+
+### Foutafhandeling, retries en crash recovery
+
+Cloudflare HTTP- en transportfouten hebben afzonderlijke exceptiontypen met numerieke codes. GET retourneert uitsluitend null bij HTTP 404 met success false en precies één fout met numerieke code 10009 (key not found). Een ontbrekende namespace (10013), onbekende fout of ongeldige response wordt niet als ontbrekende key behandeld. Dit vervangt het algemene 404-gedrag uit stap 68.
+
+| Fout | Afhandeling |
+|---|---|
+| HTTP 408, 429, 5xx | Retry |
+| Tijdelijke DNS-, connectie-, timeout-, send/receive- en lege-responsefouten | Retry |
+| Overige HTTP-/transportfouten | Failed |
+| InvalidArgumentException / DomainException | Failed |
+| Databasefout of onverwachte exception | Veilige abort |
+
+| Mislukte poging | Volgende poging na |
+|---:|---|
+| 1 | 60 seconden |
+| 2 | 300 seconden |
+| 3 | 900 seconden |
+| 4 | 3600 seconden |
+| 5 | Geen; failed |
+
+Attempts worden bij claim verhoogd, niet bij foutregistratie. Foutregistratie gebruikt veilige vaste meldingen en numerieke codes, geen responsebody, token of originele key. Bij een onverwachte abort blijft de geclaimde opdracht beschikbaar voor recovery. `recoverInterruptedJobs()` wordt uitsluitend na acquisitie van de exclusieve lock bij startup van de synchronisatieworker uitgevoerd. Processing-opdrachten met minder dan vijf pogingen worden onmiddellijk pending; vanaf vijf pogingen worden zij failed. De pogingenteller blijft behouden. Een echte SIGKILL-test bevestigt dat de lock vrijkomt en de gecommitteerde opdracht kan worden hersteld.
+
+### Reconciliatie
+
+`inspectSynchronization()` vergelijkt de actuele databaseconfiguratie met het KV-record zonder wijzigingen. `compareConfigurations()` retourneert synchronized, missing of different, met uitsluitend afwijkende veldnamen. Volgorde van velden en lijstelementen is niet relevant; onbekende extra velden worden genegeerd. Ontbrekende velden, verkeerde types, dubbele of afwijkende lijstwaarden worden gedetecteerd. Lijsten moeten uitsluitend strings bevatten voordat zij worden gesorteerd.
+
+`scheduleReconciliation()` controleert de geobserveerde versie opnieuw binnen een zelfstandige transactie. Bij een afwijking wordt de versie verhoogd en een pending herstelopdracht atomair toegevoegd; bestaande historie blijft behouden. De methode schrijft niet naar KV. Reeds pending/processing opdrachten worden niet gedupliceerd; failed opdrachten blokkeren automatisch opnieuw inplannen. Verouderde inspecties worden overgeslagen. Een recente synchronisatie (minder dan vijf minuten geleden) stelt herstel uit om onnodige writes door propagatieverschillen te beperken. Deze periode is een heuristiek, geen propagatiegarantie.
+
+Reconciliatie detecteert ook gewijzigde effectieve rechten zonder eerdere versieophoging, zoals schorsing van een persoonlijke eigenaar. Direct transactioneel enqueue bij alle toekomstige account-, plan-, abonnements- en datasetmutaties blijft een aandachtspunt; periodieke inspectie is een vangnet en geen onmiddellijke intrekkingsgarantie.
+
+### CLI-workers en operationeel beheer
+
+| Eigenschap | Synchronisatie | Reconciliatie |
+|---|---|---|
+| Script | sync-api-keys.php | reconcile-api-keys.php |
+| Beoogd croninterval | Iedere minuut | Iedere 15 minuten |
+| Batchlimiet | 100 opdrachten | 100 keys |
+| Zachte tijdslimiet | 50 seconden | 50 seconden |
+| Lock bezet | Overslaan | Overslaan |
+| Exitcode 0 | Normale run of lock bezet | Normale run of lock bezet |
+| Exitcode 1 | Onverwachte fout / ongeldige omgeving | Onverwachte fout / ongeldige omgeving |
+
+De tijdslimiet is zacht: een lopende opdracht of inspectie wordt afgehandeld. De synchronisatieworker herstelt eerst onderbroken opdrachten. Een individuele mislukte synchronisatie wordt geregistreerd en hoeft geen procesfout te zijn. Monitor daarom ook unsuccessful, failed, achterstand en leeftijd van pending opdrachten, niet alleen exitcodes.
+
+Reconciliatie gebruikt keyset-paginering op api_keys.id. Het cursorbestand `$HOME/private/3dtilesnederland/reconciliation/local/cursor` bewaart het laatst afgehandelde ID. Directoryrechten 700 en bestandsrechten 600 zijn lokaal bevestigd. Updates zijn atomair; ontbrekend bestand begint bij 0, ongeldige inhoud leidt tot een fout, een volledige scan zet de cursor terug naar 0. Een batchgrens of onderbreking bewaart voortgang. De cursor bevat geen secrets. Een permanent falende inspectie kan verdere voortgang blokkeren; monitor dit en herstel de oorzaak.
+
+Handmatige LOCAL-uitvoering vanuit de repository:
+
+```bash
+MIGRATION_ENV=local php scripts/sync-api-keys.php
+MIGRATION_ENV=local php scripts/reconcile-api-keys.php
+```
+
+De scripts vereisen expliciete LOCAL-selectie. Bovenstaande opdrachten zijn geen productiecronconfiguratie. Reguliere logging bevat UTC-tijd, afsluitreden, tellers en duur; geen raw keys, hashes of tokens. Testdiagnostiek kan tijdelijke fixturehashes bevatten.
+
+### Testresultaten en regressie
+
+Op 20 december 2026 zijn de volgende 21 testscripts sequentieel uitgevoerd op de lokale ontwikkelomgeving. Alle gerapporteerde assertions zijn geslaagd.
+
+| Testscript | Geslaagd | Mislukt |
+|---|---:|---:|
+| test-api-key-sync-claim.php | 37 | 0 |
+| test-api-key-sync-comparison.php | 56 | 0 |
+| test-api-key-sync-completed.php | 44 | 0 |
+| test-api-key-sync-configuration.php | 104 | 0 |
+| test-api-key-sync-crash.php | 18 | 0 |
+| test-api-key-sync-execution.php | 24 | 0 |
+| test-api-key-sync-failed.php | 61 | 0 |
+| test-api-key-sync-failure-classification.php | 38 | 0 |
+| test-api-key-sync-inspection-errors.php | 14 | 0 |
+| test-api-key-sync-inspection.php | 35 | 0 |
+| test-api-key-sync-integration.php | 33 | 0 |
+| test-api-key-sync-lock.php | 20 | 0 |
+| test-api-key-sync-queue-integration.php | 46 | 0 |
+| test-api-key-sync-reconciliation-integration.php | 95 | 0 |
+| test-api-key-sync-reconciliation.php | 60 | 0 |
+| test-api-key-sync-recovery.php | 31 | 0 |
+| test-api-key-sync-superseded.php | 75 | 0 |
+| test-api-key-sync-worker.php | 16 | 0 |
+| test-api-key-reconciliation-cursor.php | 15 | 0 |
+| test-api-key-reconciliation-worker.php | 23 | 0 |
+| test-cloudflare-kv-not-found.php | 10 | 0 |
+| Totaal stap 69 | 855 | 0 |
+
+De tests combineren echte MariaDB LOCAL- en Cloudflare TEST-integratie met geïsoleerde simulaties van transportfouten, cursor/batchgedrag en SQL-fouten. De echte worker-integratietests bevestigen afzonderlijke PHP-processen, exacte KV-payloads, queue- en versieadministratie, lockvrijgave en cleanup. De regressie bevestigt ook de twee laatste securitycorrecties: centrale omgevingscontrole in synchronizeKey en stringvalidatie vóór sorteren. De 56 comparison-tests omvatten tien nieuwe controles op ongeldige lijstelementen zonder PHP-waarschuwingen. De laatste aangeleverde regressielog bevat alle functionele totalen, niet de afzonderlijke syntaxcontrole-uitvoer.
+
+### Cumulatieve testresultaten fase 4
+
+| Stap | Geslaagd | Mislukt |
+|---|---:|---:|
+| 64 — API-keygenerator | 47 | 0 |
+| 65 — Autorisatie en abonnementen | 161 | 0 |
+| 66 — API-keymanagement | 547 | 0 |
+| 67 — Origin- en datasetrechten | 853 | 0 |
+| 68 — Cloudflare KV-integratie | 92 | 0 |
+| 69 — Synchronisatie, retries en reconciliatie | 855 | 0 |
+| Totaal fase 4 | 2555 | 0 |
+
+Herhaalde regressies en handmatige controles zijn niet dubbel meegeteld. De cumulatieve stand is geen nieuwe integrale regressie van alle voorgaande stappen.
+
+### Acceptatie en deployment-aandachtspunten
+
+Stap 69 is technisch geaccepteerd binnen de geteste LOCAL/Cloudflare TEST-scope. Definitieve Git-controle, commit en push volgen na deze documentatie-update. Geen productieaanroepen, productiecronjobs of Worker-deployment zijn onderdeel van deze acceptatie. De tests vormen geen volledige penetratietest.
+
+Voor deployment blijven de volgende punten open:
+
+- Afzonderlijke vertrouwde TEST-/PROD-configuratie, databasegebruikers, locks, KV-namespaces en credentials; huidige LOCAL-guards niet zonder expliciete omgevingsvalidatie verruimen. Het accountbrede KV-token uit stap 68 blijft een aandachtspunt.
+- Hostinger PHP-CLI-pad, ondersteunde cronintervallen, private cursordirectory, permissies en logrotatie verifiëren. Voorkom ongewenste overlap en controleer voortgang van beide workers.
+- Monitoring en operationeel herstel van failed/blocked opdrachten, achterstand, tokenproblemen en langdurige lock- of inspectiefouten vastleggen. Geen automatische onbeperkte retries.
+- Directe enqueue voor relevante account-, abonnements-, plan- en datasetmutaties realiseren waar nog ontbrekend. Reconciliatie kan bij grote aantallen meerdere runs nodig hebben.
+- Cloudflare KV is eventually consistent. REST-readback is geen bewijs van wereldwijde edge-propagatie. Intrekking kan vertraagd zijn, vooral bij storingen of een mislukte synchronisatie. Valideer daadwerkelijke Worker-autorisatie, expiry, revocation en propagatie afzonderlijk.
+- Controleer de actieve Worker tegen de gereconstrueerde repositoryversie, URL-logging, DEMO-isolatie, current-paden, CORS en abuse controls vóór publieke beschikbaarstelling.
+- Controleer bij onderbroken tests eventuele achtergebleven fixtures; verwijder nooit ongecontroleerd klantrecords of de volledige KV-namespace.
+
+### Vervolg
+
+Stap 70 — Worker v0.3.0, DEMO-route en intrekken van keys. Daarna stap 71 (integratie- en beveiligingstests) en stap 72 (documentatie en formele faseacceptatie). Productieacceptatie blijft afzonderlijk.
