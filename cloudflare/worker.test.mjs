@@ -338,22 +338,24 @@ test("Invalid expiration returns 403", async () => {
     );
 });
 
-test("Null expiration is accepted in v0.2.0", async () => {
+test("Null expiration returns 403", async () => {
 
-    const { response } = await request({
-        config: { expires_at: null }
-    });
+    await assertRejected(
+        { config: { expires_at: null } },
+        403,
+        "API key expired"
+    );
 
-    assert.equal(response.status, 200);
 });
 
-test("Missing expiration is accepted in v0.2.0", async () => {
+test("Missing expiration returns 403", async () => {
 
-    const { response } = await request({
-        config: { expires_at: undefined }
-    });
+    await assertRejected(
+        { config: { expires_at: undefined } },
+        403,
+        "API key expired"
+    );
 
-    assert.equal(response.status, 200);
 });
 
 //--------------------------------------------------
@@ -650,3 +652,626 @@ test("R2 HEAD failure returns a generic 500 response", async () => {
         "Internal server error"
     );
 });
+
+//--------------------------------------------------
+// Public DEMO access
+//--------------------------------------------------
+
+test("DEMO GET without origin or API key returns 200", async () => {
+
+    const { response, calls, body } = await request({
+        path: "/demo/ommoord/tileset.json",
+        origin: null
+    });
+
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), body);
+
+    assert.equal(calls.kv.length, 0);
+
+    assert.deepEqual(calls.get, [
+        "demo/ommoord/tileset.json"
+    ]);
+
+    assert.equal(calls.head.length, 0);
+
+});
+
+test("DEMO allows any origin", async () => {
+
+    const { response, calls } = await request({
+        path: "/demo/ommoord/tileset.json",
+        origin: "https://example.com"
+    });
+
+    assert.equal(response.status, 200);
+
+    assert.equal(
+        response.headers.get("Access-Control-Allow-Origin"),
+        "*"
+    );
+
+    assert.equal(calls.kv.length, 0);
+
+});
+
+test("DEMO works without KV availability", async () => {
+
+    const { response, calls } = await request({
+        path: "/demo/ommoord/tileset.json",
+        kvError: true
+    });
+
+    assert.equal(response.status, 200);
+    assert.equal(calls.kv.length, 0);
+
+});
+
+test("DEMO HEAD returns metadata without body", async () => {
+
+    const { response, calls, object } = await request({
+        path: "/demo/ommoord/tileset.json",
+        method: "HEAD",
+        origin: null
+    });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.body, null);
+
+    assert.equal(
+        response.headers.get("Content-Length"),
+        String(object.size)
+    );
+
+    assert.deepEqual(calls.head, [
+        "demo/ommoord/tileset.json"
+    ]);
+
+    assert.equal(calls.kv.length, 0);
+    assert.equal(calls.get.length, 0);
+
+});
+
+test("DEMO OPTIONS returns 204 without KV or R2", async () => {
+
+    const { response, calls } = await request({
+        path: "/demo/ommoord/tileset.json",
+        method: "OPTIONS"
+    });
+
+    assert.equal(response.status, 204);
+    assert.equal(response.body, null);
+
+    assert.equal(
+        response.headers.get("Access-Control-Allow-Origin"),
+        "*"
+    );
+
+    assert.equal(calls.kv.length, 0);
+    assert.equal(calls.get.length, 0);
+    assert.equal(calls.head.length, 0);
+
+});
+
+test("DEMO rejects POST", async () => {
+
+    const { response, calls } = await assertRejected(
+        {
+            path: "/demo/ommoord/tileset.json",
+            method: "POST"
+        },
+        405,
+        "Method not allowed"
+    );
+
+    assert.equal(
+        response.headers.get("Allow"),
+        "GET, HEAD, OPTIONS"
+    );
+
+    assert.equal(calls.kv.length, 0);
+
+});
+
+test("DEMO rejects paid dataset access", async () => {
+
+    const { calls } = await assertRejected(
+        { path: "/demo/buildings_nl/tileset.json" },
+        403,
+        "Dataset not allowed"
+    );
+
+    assert.equal(calls.kv.length, 0);
+
+});
+
+test("DEMO rejects unknown dataset", async () => {
+
+    const { calls } = await assertRejected(
+        { path: "/demo/unknown/tileset.json" },
+        403,
+        "Dataset not allowed"
+    );
+
+    assert.equal(calls.kv.length, 0);
+
+});
+
+test("DEMO preserves nested subtree path", async () => {
+
+    const { response, calls } = await request({
+        path: "/demo/ommoord/subtrees/0_0_0.subtree"
+    });
+
+    assert.equal(response.status, 200);
+
+    assert.deepEqual(calls.get, [
+        "demo/ommoord/subtrees/0_0_0.subtree"
+    ]);
+
+    assert.equal(calls.kv.length, 0);
+
+});
+
+test("DEMO returns 404 for missing R2 object", async () => {
+
+    const { response, calls } = await request({
+        path: "/demo/ommoord/tileset.json",
+        missingObject: true
+    });
+
+    assert.equal(response.status, 404);
+    assert.equal(await response.text(), "Object not found");
+    assert.equal(calls.kv.length, 0);
+
+});
+
+test("DEMO response uses no-store cache policy", async () => {
+
+    const { response } = await request({
+        path: "/demo/ommoord/tileset.json"
+    });
+
+    assert.equal(
+        response.headers.get("Cache-Control"),
+        "no-store"
+    );
+
+});
+
+test("DEMO R2 failure returns generic 500 response", async () => {
+
+    const { response, calls } = await request({
+        path: "/demo/ommoord/tileset.json",
+        r2Error: true
+    });
+
+    assert.equal(response.status, 500);
+
+    assert.equal(
+        await response.text(),
+        "Internal server error"
+    );
+
+    assert.equal(calls.kv.length, 0);
+
+});
+
+//--------------------------------------------------
+// Authenticated DATA access
+//--------------------------------------------------
+
+const paidDatasets = [
+    "buildings_nl",
+    "trees_nl",
+    "streetlights_nl",
+    "forests_nl"
+];
+
+for (const dataset of paidDatasets) {
+
+    test(`DATA GET maps ${dataset} to current`, async () => {
+
+        const { response, calls } = await request({
+            path: `/v1/${API_KEY}/${dataset}/tileset.json`,
+            config: {
+                allowed_datasets: [dataset]
+            }
+        });
+
+        assert.equal(response.status, 200);
+
+        assert.deepEqual(calls.get, [
+            `${dataset}/current/tileset.json`
+        ]);
+
+        assert.equal(calls.kv.length, 1);
+        assert.equal(calls.head.length, 0);
+
+    });
+
+    test(`DATA rejects unauthorized ${dataset}`, async () => {
+
+        await assertRejected(
+            {
+                path: `/v1/${API_KEY}/${dataset}/tileset.json`
+            },
+            403,
+            "Dataset not allowed"
+        );
+
+    });
+
+}
+
+//--------------------------------------------------
+// DATA object mapping
+//--------------------------------------------------
+
+test("DATA preserves nested content path", async () => {
+
+    const { response, calls } = await request({
+        path: `/v1/${API_KEY}/buildings_nl/content/0_0_0.glb`,
+        config: {
+            allowed_datasets: ["buildings_nl"]
+        }
+    });
+
+    assert.equal(response.status, 200);
+
+    assert.deepEqual(calls.get, [
+        "buildings_nl/current/content/0_0_0.glb"
+    ]);
+
+});
+
+test("DATA preserves nested subtree path", async () => {
+
+    const { response, calls } = await request({
+        path: `/v1/${API_KEY}/trees_nl/subtrees/0_0_0.subtree`,
+        config: {
+            allowed_datasets: ["trees_nl"]
+        }
+    });
+
+    assert.equal(response.status, 200);
+
+    assert.deepEqual(calls.get, [
+        "trees_nl/current/subtrees/0_0_0.subtree"
+    ]);
+
+});
+
+test("DATA HEAD maps dataset to current", async () => {
+
+    const { response, calls } = await request({
+        path: `/v1/${API_KEY}/forests_nl/tileset.json`,
+        method: "HEAD",
+        config: {
+            allowed_datasets: ["forests_nl"]
+        }
+    });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.body, null);
+
+    assert.deepEqual(calls.head, [
+        "forests_nl/current/tileset.json"
+    ]);
+
+    assert.equal(calls.get.length, 0);
+
+});
+
+test("DATA OPTIONS does not access R2", async () => {
+
+    const { response, calls } = await request({
+        path: `/v1/${API_KEY}/streetlights_nl/tileset.json`,
+        method: "OPTIONS",
+        config: {
+            allowed_datasets: ["streetlights_nl"]
+        }
+    });
+
+    assert.equal(response.status, 204);
+    assert.equal(calls.kv.length, 1);
+    assert.equal(calls.get.length, 0);
+    assert.equal(calls.head.length, 0);
+
+});
+
+//--------------------------------------------------
+// Multiple dataset permissions
+//--------------------------------------------------
+
+test("DATA key supports multiple authorized datasets", async () => {
+
+    for (const dataset of paidDatasets) {
+
+        const { response, calls } = await request({
+            path: `/v1/${API_KEY}/${dataset}/tileset.json`,
+            config: {
+                allowed_datasets: paidDatasets
+            }
+        });
+
+        assert.equal(response.status, 200);
+
+        assert.deepEqual(calls.get, [
+            `${dataset}/current/tileset.json`
+        ]);
+
+    }
+
+});
+
+test("DATA key cannot access another dataset", async () => {
+
+    await assertRejected(
+        {
+            path: `/v1/${API_KEY}/forests_nl/tileset.json`,
+            config: {
+                allowed_datasets: [
+                    "buildings_nl",
+                    "trees_nl"
+                ]
+            }
+        },
+        403,
+        "Dataset not allowed"
+    );
+
+});
+
+//--------------------------------------------------
+// Legacy Ommoord compatibility
+//--------------------------------------------------
+
+test("Legacy Ommoord mapping remains unchanged", async () => {
+
+    const { response, calls } = await request({
+        path: `/v1/${API_KEY}/ommoord/tileset.json`
+    });
+
+    assert.equal(response.status, 200);
+
+    assert.deepEqual(calls.get, [
+        "ommoord/tileset.json"
+    ]);
+
+});
+
+//--------------------------------------------------
+// DEMO and DATA isolation
+//--------------------------------------------------
+
+test("DATA route rejects reserved DEMO prefix", async () => {
+
+    const { calls } = await assertRejected(
+        {
+            path: `/v1/${API_KEY}/demo/ommoord/tileset.json`,
+            config: {
+                allowed_datasets: ["demo"]
+            }
+        },
+        400,
+        "Invalid API path"
+    );
+
+    assert.equal(calls.kv.length, 0);
+
+});
+
+//--------------------------------------------------
+// Invalid object paths
+//--------------------------------------------------
+
+const invalidObjectPaths = [
+    "",
+    "/tileset.json",
+    "content//test.glb",
+    "content/",
+    "content/%2Ftest.glb",
+    "content/%5Ctest.glb",
+    "content/%252e%252e/test.glb",
+    "content/test%20file.glb",
+    "content/.hidden",
+    "content/test%00.glb"
+];
+
+for (const objectPath of invalidObjectPaths) {
+
+    test(`DEMO rejects invalid path: ${objectPath}`, async () => {
+
+        const { calls } = await assertRejected(
+            {
+                path: `/demo/ommoord/${objectPath}`
+            },
+            400,
+            "Invalid API path"
+        );
+
+        assert.equal(calls.kv.length, 0);
+
+    });
+
+    test(`DATA rejects invalid path: ${objectPath}`, async () => {
+
+        const { calls } = await assertRejected(
+            {
+                path: `/v1/${API_KEY}/buildings_nl/${objectPath}`,
+                config: {
+                    allowed_datasets: ["buildings_nl"]
+                }
+            },
+            400,
+            "Invalid API path"
+        );
+
+        assert.equal(calls.kv.length, 0);
+
+    });
+
+}
+
+//--------------------------------------------------
+// Invalid dataset codes
+//--------------------------------------------------
+
+const invalidDatasetCodes = [
+    "Buildings_nl",
+    "_buildings",
+    "buildings.nl",
+    "buildings%2Fnl",
+    "buildings%20nl"
+];
+
+for (const dataset of invalidDatasetCodes) {
+
+    test(`DATA rejects invalid dataset code: ${dataset}`, async () => {
+
+        const { calls } = await assertRejected(
+            {
+                path: `/v1/${API_KEY}/${dataset}/tileset.json`,
+                config: {
+                    allowed_datasets: [dataset]
+                }
+            },
+            400,
+            "Invalid API path"
+        );
+
+        assert.equal(calls.kv.length, 0);
+
+    });
+
+}
+
+//--------------------------------------------------
+// Storage prefix isolation
+//--------------------------------------------------
+
+test("DEMO cannot escape into paid dataset", async () => {
+
+    await assertRejected(
+        {
+            path: "/demo/ommoord/../../buildings_nl/current/tileset.json"
+        },
+        400,
+        "Invalid API path"
+    );
+
+});
+
+test("DEMO cannot access another dataset using parent segments", async () => {
+
+    await assertRejected(
+        {
+            path: "/demo/ommoord/../buildings_nl/tileset.json"
+        },
+        403,
+        "Dataset not allowed"
+    );
+
+});
+
+test("DATA cannot access another dataset using parent segments", async () => {
+
+    await assertRejected(
+        {
+            path: `/v1/${API_KEY}/buildings_nl/../trees_nl/tileset.json`,
+            config: {
+                allowed_datasets: ["buildings_nl"]
+            }
+        },
+        403,
+        "Dataset not allowed"
+    );
+
+});
+
+test("DATA cannot access unpublished sibling version", async () => {
+
+    const { response, calls } = await request({
+        path: `/v1/${API_KEY}/buildings_nl/../buildings_nl/tileset.json`,
+        config: {
+            allowed_datasets: ["buildings_nl"]
+        }
+    });
+
+    assert.equal(response.status, 200);
+
+    assert.deepEqual(calls.get, [
+        "buildings_nl/current/tileset.json"
+    ]);
+
+});
+
+test("DATA encoded parent segments cannot bypass dataset permissions", async () => {
+
+    await assertRejected(
+        {
+            path: `/v1/${API_KEY}/buildings_nl/%2e%2e/trees_nl/tileset.json`,
+            config: {
+                allowed_datasets: ["buildings_nl"]
+            }
+        },
+        403,
+        "Dataset not allowed"
+    );
+
+});
+
+//--------------------------------------------------
+// Invalid expiration types
+//--------------------------------------------------
+
+const invalidExpirations = [
+    "",
+    4102444800000,
+    true,
+    false,
+    [],
+    {}
+];
+
+for (const [index, expiration] of invalidExpirations.entries()) {
+
+    test(`Invalid expiration value ${index + 1} returns 403`, async () => {
+
+        await assertRejected(
+            {
+                config: {
+                    expires_at: expiration
+                }
+            },
+            403,
+            "API key expired"
+        );
+
+    });
+
+}
+
+//--------------------------------------------------
+// Expiration also applies to HEAD and OPTIONS
+//--------------------------------------------------
+
+for (const method of ["HEAD", "OPTIONS"]) {
+
+    test(`Expired API key rejects ${method}`, async () => {
+
+        await assertRejected(
+            {
+                method,
+                config: {
+                    expires_at: "2000-01-01T00:00:00Z"
+                }
+            },
+            403,
+            "API key expired"
+        );
+
+    });
+
+}

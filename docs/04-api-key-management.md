@@ -947,3 +947,151 @@ Voor deployment blijven de volgende punten open:
 ### Vervolg
 
 Stap 70 — Worker v0.3.0, DEMO-route en intrekken van keys. Daarna stap 71 (integratie- en beveiligingstests) en stap 72 (documentatie en formele faseacceptatie). Productieacceptatie blijft afzonderlijk.
+
+## Stap 70 — Cloudflare Worker v0.3.0
+
+### Doelstelling
+
+Uitbreiding van de bestaande Cloudflare Worker met publieke DEMO-toegang en beveiligde DATA-toegang, met behoud van achterwaartse compatibiliteit met de bestaande Ommoord-integraties.
+
+De implementatie is voorbereid voor Cloudflare TEST. Productie blijft ongewijzigd.
+
+### API-routes
+
+| Route | Autorisatie |
+|---|---|
+| `/demo/ommoord/tileset.json` | Publiek, zonder API-key |
+| `/v1/{APIKEY}/{dataset}/tileset.json` | API-key, origin, datasetrechten en vervaldatum |
+| `/v1/{APIKEY}/ommoord/tileset.json` | Bestaande legacy-autorisatie |
+
+De DEMO-route ondersteunt uitsluitend Ommoord en vereist geen KV-lookup. Voor DEMO geldt wildcard-CORS. Voor DATA geldt een exacte origin-controle op basis van de KV-configuratie.
+
+### R2-opslagstructuur
+
+De private bucket `3dtilesnederland-test` bevat de volgende prefixes:
+
+| Prefix | Objecten | Omvang |
+|---|---:|---:|
+| ommoord/ | 40 | 21,8 MiB |
+| demo/ommoord/ | 40 | 21,8 MiB |
+| buildings_nl/current/ | 40 | 21,8 MiB |
+| trees_nl/current/ | 40 | 21,8 MiB |
+| streetlights_nl/current/ | 40 | 21,8 MiB |
+| forests_nl/current/ | 40 | 21,8 MiB |
+| Totaal | 240 | circa 131 MiB |
+
+Alle vijf nieuwe prefixes bevatten tijdelijk een kopie van de oorspronkelijke Ommoord-dataset. De landelijke datasets worden pas tijdens de publicatiefase toegevoegd.
+
+De kopieën zijn server-side uitgevoerd via AWS CLI met een afzonderlijk R2-profiel en een token met Object Read & Write-rechten voor uitsluitend de TEST-bucket.
+
+De objectaantallen en gerapporteerde omvang zijn gecontroleerd. Individuele checksums zijn niet afzonderlijk vergeleken.
+
+### Autorisatie en beveiliging
+
+- API-keys bestaan uit 22 base64url-tekens.
+- KV-lookup vindt plaats op basis van SHA-256.
+- Active-status moet strikt boolean true zijn.
+- Een geldige toekomstige expires_at is verplicht.
+- Origin en dataset moeten expliciet toegestaan zijn.
+- Datasetcodes en objectpaden worden gevalideerd.
+- DEMO- en DATA-prefixes zijn gescheiden.
+- De datasetcode demo is gereserveerd.
+- De bestaande Ommoord-prefix blijft beschikbaar via de legacy-route.
+- GET, HEAD en OPTIONS worden ondersteund.
+- Niet-ondersteunde HTTP-methoden worden geweigerd.
+- Interne KV- en R2-fouten resulteren in een generieke HTTP 500-response.
+- Responses gebruiken Cache-Control: no-store.
+
+### Handmatige TEST-configuratie
+
+Voor de geïsoleerde Worker-tests zijn vijf KV-records beschikbaar:
+
+| Record | Functie |
+|---|---|
+| 3DCityTour API Test | Bestaande integratie |
+| Demo Customer | Oud testrecord |
+| Customer API Test | Beperkte origin- en datasetrechten |
+| DATA API Test | Toegang tot alle vier DATA-datasets |
+| Expired API Test | Controle van verlopen API-keys |
+
+De handmatige testrecords staan los van de databasegestuurde synchronisatie.
+
+De vier bruikbare testcredentials worden uitsluitend lokaal opgeslagen in het niet-gecommitteerde .env-bestand:
+
+- TILESETS_API_KEY
+- CUSTOMER_API_KEY
+- DATA_API_KEY
+- EXPIRED_API_KEY
+
+De oude Demo Customer-key is niet meer beschikbaar en kan na verificatie worden ingetrokken.
+
+### Lokale regressietests
+
+Op 20 december 2026 is de volledige lokale Worker-testset succesvol uitgevoerd.
+
+| Testgroep | Geslaagd | Mislukt |
+|---|---:|---:|
+| Bestaande regressietests | 47 | 0 |
+| DEMO | 12 | 0 |
+| DATA | 16 | 0 |
+| Aanvullende beveiliging | 38 | 0 |
+| Totaal | 113 | 0 |
+
+De laatste regressierun duurde 71,36 milliseconden. Er zijn geen tests overgeslagen.
+
+De tests gebruiken geïsoleerde KV- en R2-mocks. Zij vormen geen bewijs van daadwerkelijke Cloudflare edge-autorisatie of een volledige penetratietest.
+
+### Live API-tests
+
+Het script cloudflare/test-api.sh bevat 48 voorbereide HTTP-tests.
+
+| Testgroep | Aantal |
+|---|---:|
+| LEGACY | 8 |
+| DEMO | 14 |
+| DATA authorization | 5 |
+| DATA delivery | 18 |
+| EXPIRATION | 3 |
+| Totaal | 48 |
+
+De Bash-syntaxcontrole en git diff --check zijn geslaagd.
+
+De uitgebreide live tests worden uitgevoerd na deployment van Worker v0.3.0 op Cloudflare TEST. Het script controleert HTTP-statuscodes en is beperkt tot api-test.3dtiles.nl.
+
+### Cumulatieve testresultaten fase 4
+
+| Onderdeel | Geslaagd |
+|---|---:|
+| Stappen 64 t/m 69 | 2555 |
+| Stap 70 — Live baseline v0.2.0 | 8 |
+| Stap 70 — Lokale Worker-tests | 113 |
+| Totaal | 2676 |
+
+Herhaalde regressieruns worden niet dubbel meegeteld. De 48 voorbereide live tests zijn nog niet opgenomen in dit totaal.
+
+### Openstaande aandachtspunten
+
+- Cloudflare KV-propagatie en daadwerkelijke intrekking van API-keys afzonderlijk verifiëren.
+- Volledige databasegestuurde autorisatieketen testen.
+- CORS-headers, response-inhoud en daadwerkelijke 3D-rendering live controleren.
+- CORS is geen zelfstandige beveiligingsgrens tegen niet-browserclients.
+- API-keys in URL-paden mogen niet ongecontroleerd in logging terechtkomen.
+- URL-normalisatie kan plaatsvinden vóór padvalidatie; prefix-isolatie blijft essentieel.
+- Padvalidatie is geen volledige bestandstype-allowlist. Publicatieprefixes mogen uitsluitend bedoelde bestanden bevatten.
+- HTTP Range-ondersteuning is nog niet geïmplementeerd.
+- Caching, rate limiting en bescherming tegen overmatig gebruik verder uitwerken.
+- Legacy Ommoord-route beoordelen vóór productieacceptatie.
+- Tijdelijke testrecords en testdatasets na afronding gecontroleerd opruimen.
+
+### Deploymentstatus
+
+- Lokale implementatie v0.3.0: gereed.
+- Lokale regressietests: geslaagd.
+- R2 TEST-fixtures: gereed.
+- KV TEST-configuratie: voorbereid.
+- Live testscript: gereed.
+- Cloudflare TEST-deployment: nog uit te voeren.
+- Live verificatie: nog uit te voeren.
+- Productie: ongewijzigd.
+
+Definitieve acceptatie volgt na deployment, live verificatie en de aanvullende integratie- en beveiligingstests.

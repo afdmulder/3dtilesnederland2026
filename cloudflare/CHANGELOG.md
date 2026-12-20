@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0] - 2026-12-20
+- Added public DEMO delivery without API key or origin restrictions.
+- Added DATA delivery using dataset-specific current prefixes.
+- Preserved backward compatibility with the legacy Ommoord route.
+- Added mandatory API key expiration validation.
+- Added dataset code and object path validation.
+- Isolated DEMO and DATA object prefixes.
+- Preserved private R2 storage and SHA-256 KV authorization.
+- Added 66 local regression and security tests.
+- Passed all 113 local Worker tests.
+- Prepared 48 live API smoke tests.
+- Prepared DEMO and DATA fixtures in the TEST R2 bucket.
+- Prepared dedicated DATA and expired API test keys.
+- TEST deployment and live verification pending.
+
 ## [0.2.0] - 2026-12-14
 - Replaced fixed secret authorization with SHA-256 key lookup in Workers KV.
 - Added per-customer origins, datasets, active status and expiry checks.
