@@ -1095,3 +1095,67 @@ Herhaalde regressieruns worden niet dubbel meegeteld. De 48 voorbereide live tes
 - Productie: ongewijzigd.
 
 Definitieve acceptatie volgt na deployment, live verificatie en de aanvullende integratie- en beveiligingstests.
+
+### Deployment en live acceptatie Worker v0.3.0
+
+Op 20 december 2026 is Worker v0.3.0 handmatig gedeployed via het Cloudflare Dashboard.
+
+| Eigenschap | Waarde |
+|---|---|
+| Worker | 3dtilesnederland-api-test |
+| Custom domain | api-test.3dtiles.nl |
+| Git-commit implementatie | e0b7b99 |
+| Actieve deployment | bd2f4e2a |
+| Vorige deployment / rollback | ae3491ce |
+| Deploymentstatus | Ready |
+
+De bestaande bindings en opslagconfiguratie zijn behouden. Productie is niet gewijzigd.
+
+### Live API-testresultaten
+
+| Testgroep | Geslaagd | Mislukt |
+|---|---:|---:|
+| LEGACY | 8 | 0 |
+| DEMO | 14 | 0 |
+| DATA authorization | 5 | 0 |
+| DATA delivery | 18 | 0 |
+| EXPIRATION | 3 | 0 |
+| Totaal | 48 | 0 |
+
+Aanvullende handmatige controles bevestigen:
+
+- DEMO retourneert HTTP 200 met wildcard-CORS.
+- DATA retourneert HTTP 200 met de expliciet toegestane origin.
+- Beide testtilesets bevatten identieke bestandsinhoud van 909 bytes.
+- Content-Type, Content-Length, ETag en Cache-Control zijn gecontroleerd.
+- Een verlopen API-key retourneert HTTP 403 met de melding API key expired.
+- Cesium Sandcastle 1.148.1 toont de publieke DEMO en beveiligde DATA succesvol.
+- Een onbekende API-key met geldig formaat resulteert in HTTP 401 vanuit Cesium Sandcastle.
+- 3DCityTour toont de bestaande Ommoord-dataset succesvol met de geautoriseerde TILESETS_API_KEY.
+- De Network-tab bevestigt HTTP 200 voor tileset.json, correcte CORS en aanvragen van subtrees en GLB-bestanden.
+
+Bij de eerste uitvoering van het live testscript ontbrak een lokale API-keyvariabele. Na aanvulling van .env zijn alle 48 tests geslaagd. Er waren geen wijzigingen aan de Worker nodig.
+
+Bij de eerste controle vanuit 3DCityTour werd HTTP 403 gerapporteerd. Met de juiste geautoriseerde key is de rendering succesvol bevestigd.
+
+### Definitieve teststand stap 70
+
+| Onderdeel | Geslaagd | Mislukt |
+|---|---:|---:|
+| Live baseline v0.2.0 | 8 | 0 |
+| Lokale Worker-tests | 113 | 0 |
+| Live API-tests v0.3.0 | 48 | 0 |
+| Totaal stap 70 | 169 | 0 |
+| Cumulatief fase 4 | 2724 | 0 |
+
+Handmatige header-, inhouds- en renderingcontroles zijn niet aanvullend meegeteld.
+
+### Acceptatie stap 70
+
+Worker v0.3.0 is technisch geaccepteerd binnen de geteste Cloudflare TEST-scope.
+
+De volledige databasegestuurde autorisatieketen, daadwerkelijke intrekking via synchronisatie, KV-propagatie en aanvullende beveiligingscontroles volgen in stap 71.
+
+De eerder beschreven deployment-aandachtspunten blijven van toepassing voor zover zij nog niet zijn afgehandeld. Rotatie van de gedeeltelijk zichtbare testkey wordt meegenomen bij de gecontroleerde opruimwerkzaamheden.
+
+Productieacceptatie blijft afzonderlijk.

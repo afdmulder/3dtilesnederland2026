@@ -13,7 +13,14 @@
 - Prepared 48 live API smoke tests.
 - Prepared DEMO and DATA fixtures in the TEST R2 bucket.
 - Prepared dedicated DATA and expired API test keys.
-- TEST deployment and live verification pending.
+- Successfully deployed to Cloudflare TEST (bd2f4e2a).
+- Passed all 48 live API smoke tests.
+- Verified DEMO and DATA response headers and content.
+- Verified explicit API key expiration rejection.
+- Verified public DEMO and secured DATA rendering in Cesium Sandcastle.
+- Verified rejection of unknown API keys in Cesium Sandcastle.
+- Verified legacy Ommoord rendering in 3DCityTour with the authorized key.
+- Production deployment remains pending.
 
 ## [0.2.0] - 2026-12-14
 - Replaced fixed secret authorization with SHA-256 key lookup in Workers KV.
