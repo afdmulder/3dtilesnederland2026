@@ -1,12 +1,13 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../../lib/ApiResponse.php';
+require_once __DIR__ . '/../../lib/TestAccountRuntime.php';
 require_once __DIR__ . '/../../lib/ApiRequest.php';
 try {
     require_once __DIR__ . '/../../lib/EmailVerificationService.php';
     require_once __DIR__ . '/../../lib/CsrfProtection.php';
     require_once __DIR__ . '/../../lib/RateLimiter.php';
-    if (getenv('APP_ENV') !== 'local' || PHP_SAPI !== 'cli-server') {
+    if (!TestAccountRuntime::allowed()) {
         ApiResponse::error('VERIFICATION_UNAVAILABLE','Verification is not available yet.',503);
     }
     ApiRequest::requireMethod('GET','POST');

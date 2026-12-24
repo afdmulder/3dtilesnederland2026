@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../lib/ApiResponse.php';
+require_once __DIR__ . '/../../lib/TestAccountRuntime.php';
 require_once __DIR__ . '/../../lib/ApiRequest.php';
 
 try {
@@ -12,7 +13,7 @@ try {
     ApiRequest::requireMethod('POST');
     CsrfProtection::requireValid();
 
-    if (getenv('APP_ENV') !== 'local' || PHP_SAPI !== 'cli-server') {
+    if (!TestAccountRuntime::allowed()) {
         ApiResponse::error('LOGOUT_UNAVAILABLE', 'Logout is not available yet.', 503);
     }
 

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../../lib/ApiResponse.php';
+require_once __DIR__ . '/../../lib/TestAccountRuntime.php';
 require_once __DIR__ . '/../../lib/ApiRequest.php';
 try {
     require_once __DIR__ . '/../../lib/ResendVerificationService.php';
@@ -9,8 +10,8 @@ try {
     ApiRequest::requireMethod('POST');
     CsrfProtection::requireValid();
     session_write_close();
-    // Resend remains local-only until production hardening is complete.
-    if (getenv('APP_ENV') !== 'local' || PHP_SAPI !== 'cli-server') {
+    // LOCAL and explicitly enabled, protected TEST only.
+    if (!TestAccountRuntime::allowed()) {
         ApiResponse::error('RESEND_UNAVAILABLE','Verification resend is not available yet.',503);
     }
     $pdo = database_pdo();
@@ -31,7 +32,7 @@ try {
             require_once __DIR__ . '/../../lib/MailService.php';
             require_once __DIR__ . '/../../lib/MailTemplates.php';
             $language = ($input['language'] ?? 'nl') === 'en' ? 'en' : 'nl';
-            $url = 'http://127.0.0.1:8080/api/account/verify-email.php#token=' . $result['verification_token'];
+            $url = TestAccountRuntime::accountUrl('verify-email', $result['verification_token']);
             $message = MailTemplates::verification($language, $url);
             (new MailService())->send($result['email'], $message['subject'], $message['html'], $message['text']);
         } catch (Throwable $e) {

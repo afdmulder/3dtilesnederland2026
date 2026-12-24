@@ -138,7 +138,7 @@ switch ($environment) {
     case 'test':
 
         $envFile =
-            '/home/u310942610/private/3dtilesnederland/.env.test';
+            '/home/u310942610/private/3dtilesnederland-test/.env.test';
 
         break;
 

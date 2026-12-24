@@ -10,12 +10,14 @@ declare(strict_types=1);
  ************************************************************************/
 
 require_once __DIR__ . '/../../lib/ApiResponse.php';
+require_once __DIR__ . '/../../lib/TestAccountRuntime.php';
 require_once __DIR__ . '/../../lib/ApiRequest.php';
 
 
 try {
 
     require_once __DIR__ . '/../../lib/CsrfProtection.php';
+    if (!TestAccountRuntime::allowed()) ApiResponse::error('ACCOUNT_UNAVAILABLE','Account unavailable.',503);
 
 
     //--------------------------------------------------

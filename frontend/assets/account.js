@@ -7,6 +7,7 @@ const guest=$('account-guest'),profile=$('account-user'),retry=$('account-retry'
 const status=$('account-status'),forms=[...document.querySelectorAll('[data-auth-form]')];
 const buttons=[...document.querySelectorAll('[data-auth-view]')];
 let busy=false;
+const hostedTest=location.hostname==='test.3dtilesnederland.nl';
 function message(text='',kind=''){
   status.textContent=text;status.dataset.kind=kind;status.hidden=!text;
 }
@@ -15,7 +16,7 @@ function errorText(e){
   if(e.code==='INVALID_REGISTRATION'||e.code==='INVALID_EMAIL')return 'Controleer je naam, e-mailadres en wachtwoord.';
   if(e.status===429)return 'Te veel pogingen. Probeer het later opnieuw.';
   if(e.code==='INVALID_CSRF_TOKEN')return 'Je sessie is verlopen. Probeer opnieuw.';
-  if(e.code==='CONNECTION_FAILED'||e.status===503)return 'De account-API is niet bereikbaar. Start de lokale PHP-server via npm run dev en open http://127.0.0.1:8080/.';
+  if(e.code==='CONNECTION_FAILED'||e.status===503)return hostedTest?'De TEST-account-API is tijdelijk niet beschikbaar.':'De account-API is niet bereikbaar. Start de lokale PHP-server via npm run dev en open http://127.0.0.1:8080/.';
   return 'De actie is niet gelukt. Probeer opnieuw.';
 }
 function setBusy(value){
@@ -29,7 +30,7 @@ function view(name,clear=true){
     if(form.hidden)for(const password of form.querySelectorAll('input[type=password]'))password.value='';
   }
   for(const button of buttons)if(button.hasAttribute('aria-pressed'))button.setAttribute('aria-pressed',String(button.dataset.authView===name));
-  $('google-option').hidden=!['login','register'].includes(name);
+  $('google-option').hidden=hostedTest||!['login','register'].includes(name);
 }
 function showUser(user){
   guest.hidden=true;profile.hidden=false;retry.hidden=true;
@@ -37,8 +38,9 @@ function showUser(user){
   $('account-name').textContent=user.display_name||'Mijn account';
   $('account-email').textContent=user.email;
   message('Je bent ingelogd.','success');
-  const intro=document.querySelector('.page-intro p');if(intro)intro.textContent='Beheer je abonnement en toegang tot datasets.';
-  startBilling();
+  const intro=document.querySelector('.page-intro p');if(intro)intro.textContent=hostedTest?'TEST: accountbeheer. Abonnementen en API-keys volgen in de volgende fase.':'Beheer je abonnement en toegang tot datasets.';
+  if(hostedTest){document.querySelector('.billing-card').hidden=true;document.querySelector('.key-card').hidden=true;}
+  if(!hostedTest)startBilling();
 }
 function showGuest(){
   stopBilling();
@@ -81,7 +83,7 @@ for(const form of forms)form.addEventListener('submit',async e=>{
 $('logout').addEventListener('click',async()=>{
   if(busy)return;setBusy(true);stopBilling();message('Uitloggen…');
   try{await client.logout();showGuest();message('Je bent uitgelogd.','success');}
-  catch(e){message(errorText(e),'error');startBilling();}
+  catch(e){message(errorText(e),'error');if(!hostedTest)startBilling();}
   finally{setBusy(false);}
 });
 $('google-login').addEventListener('click',async()=>{

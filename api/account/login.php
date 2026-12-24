@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__.'/../../lib/ApiResponse.php';
+require_once __DIR__ . '/../../lib/ApiResponse.php';
+require_once __DIR__ . '/../../lib/TestAccountRuntime.php';
 require_once __DIR__.'/../../lib/ApiRequest.php';
 try {
     require_once __DIR__.'/../../lib/LoginService.php';
@@ -8,7 +9,7 @@ try {
     require_once __DIR__.'/../../lib/RateLimiter.php';
     ApiRequest::requireMethod('POST');
     CsrfProtection::requireValid();
-    if (getenv('APP_ENV')!=='local' || PHP_SAPI!=='cli-server') ApiResponse::error('LOGIN_UNAVAILABLE','Login is not available yet.',503);
+    if (!TestAccountRuntime::allowed()) ApiResponse::error('LOGIN_UNAVAILABLE','Login is not available yet.',503);
     $pdo=database_pdo();
     RateLimiter::enforceAndRegister('auth.login_attempt', 10, 900, $pdo);
     $input=ApiRequest::json();
