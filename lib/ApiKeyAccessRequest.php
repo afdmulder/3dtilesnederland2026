@@ -83,6 +83,26 @@ final class ApiKeyAccessRequest
             if ($read && $kind === 'origins') {
                 $data['presets'] = OriginValidator::getPresets();
             }
+            if ($read && $kind === 'datasets') {
+                // getDatasets above has already authorized account membership
+                // and resolved the key. Expose only published entitled codes,
+                // never storage prefixes or internal IDs.
+                require_once __DIR__ . '/SubscriptionService.php';
+                $data['available'] = [];
+                try {
+                    $subscription = SubscriptionService::requireApiAccess($pdo, $accountId);
+                    foreach (SubscriptionService::getAvailableDatasets($pdo, $subscription['plan_id']) as $dataset) {
+                        $data['available'][] = [
+                            'code' => $dataset['code'],
+                            'entrypoint' => $dataset['entrypoint']
+                        ];
+                    }
+                } catch (DomainException $e) {
+                    if ($e->getMessage() !== 'API access denied.') {
+                        throw $e;
+                    }
+                }
+            }
             ApiResponse::success($data);
 
         } catch (InvalidArgumentException $e) {

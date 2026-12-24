@@ -259,6 +259,7 @@ $presets = OriginValidator::getPresets();
 
 $expectedPresets = [
     'cesium_sandcastle' => 'https://sandcastle.cesium.com',
+    '3dcitytour' => 'https://3dcitytour.nl',
     'localhost' => 'http://localhost',
     'localhost_vite' => 'http://localhost:5173',
     'localhost_8080' => 'http://localhost:8080',
@@ -268,6 +269,11 @@ $expectedPresets = [
 check(
     count($presets) === count($expectedPresets),
     'Expected number of presets'
+);
+
+check(
+    array_column($presets, 'code') === array_keys($expectedPresets),
+    'Preset order: 3DCityTour immediately after Cesium Sandcastle'
 );
 
 $codes = [];

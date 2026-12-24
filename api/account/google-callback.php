@@ -41,7 +41,7 @@ try {
     // Redirect authenticated user
     //--------------------------------------------------
 
-    header('Location: /api/account/me.php', true, 303);
+    header('Location: /account/', true, 303);
 
     exit;
 } catch (DomainException $e) { ApiResponse::error('GOOGLE_AUTH_FAILED','Google authentication failed or explicit account linking is required.',403); }

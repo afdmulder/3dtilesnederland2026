@@ -189,6 +189,11 @@ final class OriginValidator
                 'origin' => 'https://sandcastle.cesium.com',
             ],
             [
+                'code' => '3dcitytour',
+                'name' => '3DCityTour',
+                'origin' => 'https://3dcitytour.nl',
+            ],
+            [
                 'code' => 'localhost',
                 'name' => 'Localhost',
                 'origin' => 'http://localhost',

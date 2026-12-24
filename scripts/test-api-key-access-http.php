@@ -359,6 +359,13 @@ try {
     foreach($kinds as $kind=>$field) {
         $r=$read($kind); check($r[$kind]===[],"$kind initially empty");
         if($kind==='origins') { require_once __DIR__.'/../lib/OriginValidator.php'; check($r['presets']===OriginValidator::getPresets(),'Exact origin presets'); }
+        if ($kind === 'datasets') {
+            $catalog = $r['available'] ?? [];
+            check(in_array($code, array_column($catalog, 'code'), true), 'Published entitled dataset in catalog');
+            foreach ($catalog as $item) {
+                check(array_keys($item) === ['code', 'entrypoint'], 'Catalog exposes only code and entrypoint');
+            }
+        }
         $read($kind,404,'API_KEY_NOT_FOUND',['uuid'=>$foreignUuid]); $read($kind,403,'ACCESS_DENIED',['account_id'=>$other['account_id']]);
         foreach(['add','remove'] as $action) {
             $url="/api/keys/$kind/$action.php"; $value=$kind==='origins'?'https://example.com':$code;
@@ -392,6 +399,7 @@ try {
     for($i=0;$i<$limit;$i++) $post('origins','remove',"https://slot$i.example.com");
     $post('datasets','add','unknown_'.bin2hex(random_bytes(8)),403,'DATASET_ACCESS_DENIED');
     execute($pdo,"UPDATE datasets SET status='inactive' WHERE id=?",[$dataset['id']]); $post('datasets','add',$code,403,'DATASET_ACCESS_DENIED');
+    check(!in_array($code, array_column($read('datasets')['available'], 'code'), true), 'Inactive dataset absent from catalog');
     execute($pdo,"UPDATE datasets SET status='active' WHERE id=?",[$dataset['id']]);
     $post('origins','add',$origin); $post('datasets','add',$code);
     foreach([$free,$plan] as $p) {

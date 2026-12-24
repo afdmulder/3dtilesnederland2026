@@ -5,7 +5,7 @@ require_once __DIR__.'/BillingSubscriptionProjection.php';
 require_once __DIR__.'/AuditLog.php';
 
 /**
- * LOCAL CLI-only first integration. Call only with an authorized account UUID
+ * LOCAL CLI or integrated local HTTP. Call only with an authorized account UUID
  * and a trusted server-side billing fetcher, never a request-supplied snapshot.
  */
 final class BillingSubscriptionReconciler
@@ -16,9 +16,9 @@ final class BillingSubscriptionReconciler
      */
     public static function refresh(PDO $pdo, string $accountUuid, callable $fetch): array
     {
-        if (PHP_SAPI !== 'cli' || getenv('APP_ENV') !== 'local'
+        if (!in_array(PHP_SAPI, ['cli', 'cli-server'], true) || getenv('APP_ENV') !== 'local'
             || $pdo->query('SELECT DATABASE()')->fetchColumn() !== 'u310942610_3dtiles_local') {
-            throw new LogicException('LOCAL CLI billing reconciliation required');
+            throw new LogicException('LOCAL billing reconciliation required');
         }
         if ($pdo->inTransaction()) throw new LogicException('Independent connection transaction required');
         if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D', $accountUuid)) {
