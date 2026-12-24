@@ -38,6 +38,9 @@ $path = parse_url(
 
 $routes = [
 
+    '/api/billing/notification.php' =>
+        __DIR__ . '/../api/billing/notification.php',
+
     '/api/account/csrf.php' =>
         __DIR__ . '/../api/account/csrf.php',
 
