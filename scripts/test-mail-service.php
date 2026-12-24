@@ -31,7 +31,7 @@ try {
     $message = MailTemplates::smtpTest($argv[3] ?? 'nl');
     (new MailService())->send($argv[2], $message['subject'], $message['html'], $message['text']);
     echo "SMTP server accepted message: OK\n";
-    echo "Check the recipient inbox and spam folder.\n";
+    echo "Check the configured MAIL_REDIRECT_TO mailbox and spam folder.\n";
 } catch (Throwable $e) {
     fwrite(STDERR, "Mail test failed.\n");
     fwrite(STDERR, "Error: " . $e->getMessage() . "\n");
