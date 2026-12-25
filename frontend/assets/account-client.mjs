@@ -32,6 +32,18 @@ export function createAccountClient(fetcher=globalThis.fetch){
   }
   return {
     token,
+    async googleAvailable(){try{return (await request('google-login')).available===true;}catch{return false;}},
+    async googleStart(){
+      const data=await mutate('google-login',{});
+      let url;
+      try{if(typeof data.authorization_url!=='string')throw Error('Missing URL');url=new URL(data.authorization_url);}catch{throw new AccountError('INVALID_RESPONSE');}
+      if(url.origin!=='https://accounts.google.com'||url.pathname!=='/o/oauth2/v2/auth'||url.username||url.password||url.hash||
+        url.searchParams.get('redirect_uri')!=='https://test.3dtilesnederland.nl/api/account/google-callback.php'||
+        url.searchParams.getAll('redirect_uri').length!==1||url.searchParams.get('response_type')!=='code'||
+        url.searchParams.get('code_challenge_method')!=='S256'||! /^[a-f0-9]{64}$/.test(url.searchParams.get('state')||'')||
+        ! /^[a-f0-9]{64}$/.test(url.searchParams.get('nonce')||'')||! /^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('code_challenge')||''))throw new AccountError('INVALID_RESPONSE');
+      return url.href;
+    },
     async me(){try{return user(await request('me'));}catch(e){if(e.code==='UNAUTHENTICATED'&&e.status===401)return null;throw e;}},
     async login(email,password){return user(await mutate('login',{email,password}));},
     register(email,password,display_name){return mutate('register',{email,password,display_name,language:'nl'});},

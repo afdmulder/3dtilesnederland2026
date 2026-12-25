@@ -8,6 +8,9 @@ try {
     require_once __DIR__.'/../../lib/GoogleOAuthService.php';
     require_once __DIR__.'/../../lib/RateLimiter.php';
     require_once __DIR__.'/../../lib/AuditLog.php';
+    if (getenv('APP_ENV') !== 'local' || PHP_SAPI !== 'cli-server') {
+        throw new DomainException('Google linking unavailable.');
+    }
     $config=google_config();
     ApiRequest::requireMethod('POST'); CsrfProtection::requireValid();
     $pdo=database_pdo(); $u=AuthSession::current($pdo);

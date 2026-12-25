@@ -21,6 +21,9 @@ try {
     $pdo = database_pdo();
     RateLimiter::enforceAndRegister('auth.google_callback_attempt', 10, 900, $pdo);
     $context=$tx['context']; $current=AuthSession::current($pdo); $link=null;
+    if (getenv('APP_ENV') === 'test' && ($context['mode'] ?? null) !== 'login') {
+        throw new DomainException('Account linking unavailable in TEST.');
+    }
     if ($context['mode']==='link') {
         if (!$current||(int)$current['id']!==$context['id']||(string)$current['session_version']!==$context['session_version']) throw new DomainException('Session changed.');
         $link=$current;

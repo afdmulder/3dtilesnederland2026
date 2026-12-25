@@ -12,7 +12,8 @@ import tempfile
 HOST = 'test.3dtilesnederland.nl'
 PRIVATE = '/home/u310942610/private/3dtilesnederland.nl/test'
 ENDPOINTS = ('csrf', 'register', 'verify-email', 'resend-verification',
-             'login', 'logout', 'me', 'forgot-password', 'reset-password')
+             'login', 'logout', 'me', 'forgot-password', 'reset-password',
+             'google-login', 'google-callback')
 STATIC_SUFFIXES = {'.html', '.css', '.js', '.mjs', '.webp', '.png', '.jpg', '.jpeg', '.json'}
 HTACCESS_TEMPLATE = r'''# 3DTilesNederland TEST only; do not install on the main domain.
 <FilesMatch "\.(php4|php5|php3|php2|php|phtml)$">
@@ -159,7 +160,7 @@ def stage(root, output, allowed_ips):
         for endpoint in ENDPOINTS:
             (pub / 'api/account' / (endpoint + '.php')).write_text(wrapper(endpoint, allowed_ips))
         (parent / 'manifest.json').write_text(json.dumps({
-            'stage': 'test-accounts-1', 'host': HOST, 'private_target': PRIVATE + '/app',
+            'stage': 'test-accounts-1-google', 'host': HOST, 'private_target': PRIVATE + '/app',
             'access_policy': 'explicit-ip-allowlist', 'allowed_ip_count': len(allowed_ips),
             'public_target': '/home/u310942610/domains/3dtilesnederland.nl/public_html/test',
             'git_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(),

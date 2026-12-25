@@ -8,10 +8,12 @@ const status=$('account-status'),forms=[...document.querySelectorAll('[data-auth
 const buttons=[...document.querySelectorAll('[data-auth-view]')];
 let busy=false;
 const hostedTest=location.hostname==='test.3dtilesnederland.nl';
+let googleAvailable=!hostedTest;
 function message(text='',kind=''){
   status.textContent=text;status.dataset.kind=kind;status.hidden=!text;
 }
 function errorText(e){
+  if(e.code==='GOOGLE_UNAVAILABLE')return 'Inloggen met Google is tijdelijk niet beschikbaar.';
   if(e.code==='INVALID_CREDENTIALS')return 'Inloggen is niet gelukt. Controleer je gegevens en bevestig zo nodig eerst je e-mailadres.';
   if(e.code==='INVALID_REGISTRATION'||e.code==='INVALID_EMAIL')return 'Controleer je naam, e-mailadres en wachtwoord.';
   if(e.status===429)return 'Te veel pogingen. Probeer het later opnieuw.';
@@ -30,7 +32,7 @@ function view(name,clear=true){
     if(form.hidden)for(const password of form.querySelectorAll('input[type=password]'))password.value='';
   }
   for(const button of buttons)if(button.hasAttribute('aria-pressed'))button.setAttribute('aria-pressed',String(button.dataset.authView===name));
-  $('google-option').hidden=hostedTest||!['login','register'].includes(name);
+  $('google-option').hidden=!googleAvailable||!['login','register'].includes(name);
 }
 function showUser(user){
   guest.hidden=true;profile.hidden=false;retry.hidden=true;
@@ -53,7 +55,7 @@ async function refresh(){
   if(busy)return;
   setBusy(true);stopBilling();guest.hidden=true;profile.hidden=true;retry.hidden=true;
   message('Accountverbinding controleren…');
-  try{const user=await client.me();if(user)showUser(user);else showGuest();}
+  try{const user=await client.me();if(user)showUser(user);else {if(hostedTest)googleAvailable=await client.googleAvailable();showGuest();}}
   catch(e){message(errorText(e),'error');retry.hidden=false;}
   finally{setBusy(false);}
 }
@@ -82,13 +84,14 @@ for(const form of forms)form.addEventListener('submit',async e=>{
 });
 $('logout').addEventListener('click',async()=>{
   if(busy)return;setBusy(true);stopBilling();message('Uitloggen…');
-  try{await client.logout();showGuest();message('Je bent uitgelogd.','success');}
+  try{await client.logout();if(hostedTest)googleAvailable=await client.googleAvailable();showGuest();message('Je bent uitgelogd.','success');}
   catch(e){message(errorText(e),'error');if(!hostedTest)startBilling();}
   finally{setBusy(false);}
 });
 $('google-login').addEventListener('click',async()=>{
   if(busy)return;setBusy(true);message('Google openen…');
   try{
+    if(hostedTest){location.assign(await client.googleStart());return;}
     const token=await client.token();
     const form=document.createElement('form');form.method='post';form.action='/api/account/google-login.php';form.hidden=true;
     const field=document.createElement('input');field.type='hidden';field.name='csrf';field.value=token;form.append(field);

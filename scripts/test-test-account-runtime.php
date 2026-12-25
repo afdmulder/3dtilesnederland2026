@@ -25,3 +25,16 @@ foreach ([['prod','verify-email',$t],['test','../invalid',$t],['test','verify-em
     catch (LogicException $e) { $blocked=true; }
     check($blocked,'Blocked link '.$i);
 }
+
+$testRedirect='https://test.3dtilesnederland.nl/api/account/google-callback.php';
+$localRedirect='http://127.0.0.1:8080/api/account/google-callback.php';
+$testArgs=['test','litespeed',true,'true',$h,'true','client','secret',$testRedirect];
+check(TestAccountRuntime::googleConfig(...$testArgs)['redirect']===$testRedirect,'Google TEST exact redirect');
+check(TestAccountRuntime::googleConfig('local','cli-server',false,false,'127.0.0.1:8080','true','client','secret',$localRedirect)['redirect']===$localRedirect,'Google LOCAL unchanged');
+foreach ([0=>['prod','local'],1=>['cli','cli-server'],2=>[false],3=>['false',false],4=>['3dtilesnederland.nl'],5=>['false',false],6=>['',false],7=>['',false],8=>[$localRedirect,$testRedirect.'/', 'http://test.3dtilesnederland.nl/api/account/google-callback.php']] as $i=>$values) {
+    foreach ($values as $v) {
+        $args=$testArgs;$args[$i]=$v;$rejected=false;
+        try {TestAccountRuntime::googleConfig(...$args);} catch (DomainException|RuntimeException $e) {$rejected=true;}
+        check($rejected,'Google rejects config field '.$i);
+    }
+}

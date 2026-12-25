@@ -64,3 +64,27 @@ test('Password count and UTF-8 bytes match backend boundaries',()=>{
   assert.equal(validNewPassword('é'.repeat(37)),false);
   assert.equal(validNewPassword('a'.repeat(12)+'\0'),false);
 });
+
+const googleUrl=()=>{
+  const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  u.search=new URLSearchParams({response_type:'code',redirect_uri:'https://test.3dtilesnederland.nl/api/account/google-callback.php',state:'a'.repeat(64),nonce:'b'.repeat(64),code_challenge_method:'S256',code_challenge:'c'.repeat(43),client_id:'fixture'});
+  return u.href;
+};
+test('Hosted Google availability explicitly checked; disabled fails closed',async()=>{
+  const {client,calls}=mock([ok({available:true}),[503,{ok:false,error:{code:'GOOGLE_UNAVAILABLE'}}],ok({available:'true'})]);
+  assert.equal(await client.googleAvailable(),true);assert.equal(calls[0].url,'/api/account/google-login.php');
+  assert.equal(await client.googleAvailable(),false);assert.equal(await client.googleAvailable(),false);
+});
+test('Hosted Google start uses fresh CSRF and same-origin JSON',async()=>{
+  const {client,calls}=mock([csrf(),ok({authorization_url:googleUrl()})]);
+  assert.equal(await client.googleStart(),googleUrl());assert.equal(calls[1].url,'/api/account/google-login.php');
+  assert.equal(calls[1].options.headers['X-CSRF-Token'],token);assert.equal(calls[1].options.method,'POST');
+  assert.equal(calls[1].options.redirect,'error');assert.equal(calls[1].options.credentials,'same-origin');
+  assert.deepEqual(JSON.parse(calls[1].options.body),{});
+});
+test('Hosted Google rejects unrelated origins, routes and callbacks',async()=>{
+  const good=googleUrl();
+  for(const url of [good.replace('accounts.google.com','example.com'),good.replace('https:','http:'),good.replace('/o/oauth2/v2/auth','/other'),good.replace('test.3dtilesnederland.nl','3dtilesnederland.nl'),good+'&redirect_uri=https://example.com',good+'&x=x#fragment',good.replace('S256','plain')]){
+    const {client}=mock([csrf(),ok({authorization_url:url})]);await assert.rejects(client.googleStart(),{code:'INVALID_RESPONSE'});
+  }
+});

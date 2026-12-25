@@ -27,8 +27,8 @@ class StageSecurityTests(unittest.TestCase):
         self.assertIn('application/x-lsphp83', conf)
         self.assertIn('noindex, nofollow', conf)
 
-    def test_all_nine_wrappers(self):
-        self.assertEqual(len(builder.ENDPOINTS), 9)
+    def test_all_eleven_wrappers(self):
+        self.assertEqual(len(builder.ENDPOINTS), 11)
         for endpoint in builder.ENDPOINTS:
             php = builder.wrapper(endpoint, self.ips)
             self.assertIn("$_SERVER['REMOTE_ADDR']", php)
@@ -40,8 +40,9 @@ class StageSecurityTests(unittest.TestCase):
             self.assertIn("define('TILES_TEST_ENTRYPOINT', true)", php)
             self.assertIn("putenv('DEPLOYMENT_ENV=test')", php)
             self.assertLess(php.index('http_response_code(403)'), php.index('require '))
-        with self.assertRaises(ValueError):
-            builder.wrapper('billing', self.ips)
+        for endpoint in ['billing','google-link']:
+            with self.assertRaises(ValueError):
+                builder.wrapper(endpoint, self.ips)
 
 if __name__ == '__main__':
     unittest.main()

@@ -10,6 +10,11 @@ try {
     require_once __DIR__ . '/../../lib/AuditLog.php';
     $config=google_config();
     ApiRequest::requireMethod('GET','POST');
+    header('Referrer-Policy: no-referrer');
+    $json = ($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json';
+    if (ApiRequest::method() === 'GET' && $json) {
+        ApiResponse::success(['available'=>true]);
+    }
     start_app_session();
     if ($_SERVER['REQUEST_METHOD']==='GET') {
         $csrf=htmlspecialchars(CsrfProtection::token(),ENT_QUOTES,'UTF-8');
@@ -20,7 +25,12 @@ try {
         echo '<!doctype html><html lang="en"><meta charset="utf-8"><title>Google login test</title><h1>3DTilesNederland</h1><form method="post"><input type="hidden" name="csrf" value="'.$csrf.'"><button>Sign in with Google</button></form></html>';
         exit;
     }
-    if (!CsrfProtection::validate(is_string($_POST['csrf']??null)?$_POST['csrf']:null)) ApiResponse::error('INVALID_CSRF_TOKEN','Invalid CSRF token.',403);
+    if ($json) {
+        CsrfProtection::requireValid();
+        if (ApiRequest::json(256) !== []) ApiResponse::error('INVALID_REQUEST','Unexpected request body.',400);
+    } elseif (!CsrfProtection::validate(is_string($_POST['csrf']??null)?$_POST['csrf']:null)) {
+        ApiResponse::error('INVALID_CSRF_TOKEN','Invalid CSRF token.',403);
+    }
     $pdo=database_pdo();
     if (AuthSession::current($pdo)) ApiResponse::error('ALREADY_AUTHENTICATED','Log out before signing in.',409);
     RateLimiter::enforceAndRegister('auth.google_start', 10, 900, $pdo);
@@ -30,6 +40,7 @@ try {
 
     header('Cache-Control: no-store');
     header('Referrer-Policy: no-referrer');
+    if ($json) ApiResponse::success(['authorization_url'=>$url]);
     header('Location: ' . $url, true, 303);
 
     exit;

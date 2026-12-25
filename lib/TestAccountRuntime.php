@@ -19,6 +19,24 @@ final class TestAccountRuntime
             getenv('TEST_ACCOUNT_ENABLED'), (string)($_SERVER['HTTP_HOST'] ?? ''));
     }
 
+    public static function googleConfig(string|false $env, string $sapi, bool $entry,
+        string|false $accountEnabled, string $host, string|false $googleEnabled,
+        string|false $id, string|false $secret, string|false $redirect): array
+    {
+        if (!self::allows($env, $sapi, $entry, $accountEnabled, $host) || $googleEnabled !== 'true') {
+            throw new DomainException('Google authentication unavailable.');
+        }
+        $expected = match ($env) {
+            'local' => 'http://127.0.0.1:8080/api/account/google-callback.php',
+            'test' => 'https://test.3dtilesnederland.nl/api/account/google-callback.php',
+            default => throw new DomainException('Google authentication unavailable.')
+        };
+        if ($id === false || trim($id) === '' || $secret === false || trim($secret) === '' || $redirect !== $expected) {
+            throw new RuntimeException('Invalid Google configuration.');
+        }
+        return ['id'=>$id, 'secret'=>$secret, 'redirect'=>$redirect];
+    }
+
     public static function accountUrl(string $endpoint, string $token): string
     {
         if (!self::allowed()) throw new LogicException('Account HTTP environment unavailable');
