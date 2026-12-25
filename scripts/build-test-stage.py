@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 HOST = 'test.3dtilesnederland.nl'
-PRIVATE = '/home/u310942610/private/3dtilesnederland-test'
+PRIVATE = '/home/u310942610/private/3dtilesnederland.nl/test'
 ENDPOINTS = ('csrf', 'register', 'verify-email', 'resend-verification',
              'login', 'logout', 'me', 'forgot-password', 'reset-password')
 STATIC_SUFFIXES = {'.html', '.css', '.js', '.mjs', '.webp', '.png', '.jpg', '.jpeg', '.json'}
@@ -23,7 +23,7 @@ RewriteCond %{HTTP_HOST} !^test\.3dtilesnederland\.nl$ [NC]
 RewriteRule ^ - [F,L]
 AuthType Basic
 AuthName "3DTilesNederland TEST"
-AuthUserFile /home/u310942610/private/3dtilesnederland-test/.htpasswd
+AuthUserFile /home/u310942610/private/3dtilesnederland.nl/test/.htpasswd
 Require valid-user
 <FilesMatch "^\.">
     Require all denied

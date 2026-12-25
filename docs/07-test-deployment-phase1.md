@@ -48,10 +48,10 @@ HTTP-controles gaat de accountfunctionaliteit aan. De builder uploadt niets.
 
 Beoogde paden:
 
-- private/app -> /home/u310942610/private/3dtilesnederland-test/app
-- TEST-config -> /home/u310942610/private/3dtilesnederland-test/.env.test
-- Basic Auth -> /home/u310942610/private/3dtilesnederland-test/.htpasswd
-- sessions -> /home/u310942610/private/3dtilesnederland-test/sessions
+- private/app -> /home/u310942610/private/3dtilesnederland.nl/test/app
+- TEST-config -> /home/u310942610/private/3dtilesnederland.nl/test/.env.test
+- Basic Auth -> /home/u310942610/private/3dtilesnederland.nl/test/.htpasswd
+- sessions -> /home/u310942610/private/3dtilesnederland.nl/test/sessions
 - public -> /home/u310942610/domains/3dtilesnederland.nl/public_html/test
 
 De TEST-config is verplaatst naar de vaste, aparte private TEST-map; PROD-config
