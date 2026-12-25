@@ -9,15 +9,16 @@ WordPress-site, billing-service, Cloudflare, database of hostingbestanden te wij
 - Accountfuncties worden alleen in de bestaande LOCAL dev-server of in expliciet
   ingeschakelde hosted TEST aangeboden. PROD blijft geblokkeerd.
 - Hosted TEST vereist de vast gegenereerde PHP-wrapper, een exact hostname,
-  een server-authenticated REMOTE_USER, en TEST_ACCOUNT_ENABLED=true. De Apache/LiteSpeed
-  Basic Auth moet daadwerkelijk worden getest, ook zonder credentials en via HTTP.
-  Een HTTP Authorization-header alleen is geen bewijs van authenticatie.
+  een expliciet toegestane client-IP en TEST_ACCOUNT_ENABLED=true. De webserver
+  én de negen wrappers controleren de client-IP (REMOTE_ADDR). Geen zelf aangeleverde
+  forwarding-headers vertrouwen. Test de afscherming via CDN en rechtstreeks,
+  vanaf een toegestane én een niet-toegestane internetverbinding.
 - Alleen negen accountwrappers worden publiek gemaakt. Google, billing en API-keybeheer
   worden in fase 1 niet aangeboden; hun LOCAL-functionaliteit blijft ongewijzigd.
 - E-maillinks gebruiken een vaste LOCAL- of TEST-host, nooit de inkomende Host-header.
 - MailRouting blijft in TEST alleen naar MAIL_REDIRECT_TO mailen.
 - De staging builder zet geen .env, vendor, git-metadata, logs, testfixtures of source-SQL in de webroot.
-- Noindex en Basic Auth zijn voor TEST; geen productie-implementatie.
+- Noindex en IP-beperking zijn voor TEST; geen productie-implementatie.
 
 ## Installatie en lokale controle
 
@@ -31,11 +32,17 @@ WordPress-site, billing-service, Cloudflare, database of hostingbestanden te wij
 3. Review de wijzigingen, test ook de bestaande LOCAL-accountflow en commit pas daarna.
 4. Vanuit de repo, kies een nieuwe map buiten de repo:
 
-       python3 scripts/build-test-stage.py --dry-run --output ~/Downloads/tiles-test-stage
+       python3 scripts/build-test-stage.py --allow-ip <PUBLIC_IPV4> --dry-run --output ~/Downloads/tiles-test-stage
 
    Na een schone commit:
 
-       python3 scripts/build-test-stage.py --output ~/Downloads/tiles-test-stage
+       python3 scripts/build-test-stage.py --allow-ip <PUBLIC_IPV4> --output ~/Downloads/tiles-test-stage
+
+   Vervang <PUBLIC_IPV4> door je eigen exacte publieke IPv4; herhaal --allow-ip
+   voor je IPv6. De builder vereist ten minste één IP en accepteert geen CIDR,
+   hostnamen of private IP-adressen. De allowlist wordt niet in de Git-source
+   vastgelegd; de gegenereerde .htaccess en wrappers bevatten dezelfde adressen.
+   Bij wijziging van je publieke IP moet je deze bestanden opnieuw genereren.
 
    De builder voert npm ci --ignore-scripts en npm test uit. Hij maakt alleen een
    lokale stagingmap en weigert een bestaande outputmap. De manifest vermeldt de commit.
@@ -43,14 +50,13 @@ WordPress-site, billing-service, Cloudflare, database of hostingbestanden te wij
 ## Nog NIET via de builder uitvoeren
 
 Na review van de stagingmap richten we op Hostinger private directories, Composer,
-credentials, sessies en password protection in. Pas na migraties, DB-identiteit en
+credentials, sessies en IP-toegangscontrole in. Pas na migraties, DB-identiteit en
 HTTP-controles gaat de accountfunctionaliteit aan. De builder uploadt niets.
 
 Beoogde paden:
 
 - private/app -> /home/u310942610/private/3dtilesnederland.nl/test/app
 - TEST-config -> /home/u310942610/private/3dtilesnederland.nl/test/.env.test
-- Basic Auth -> /home/u310942610/private/3dtilesnederland.nl/test/.htpasswd
 - sessions -> /home/u310942610/private/3dtilesnederland.nl/test/sessions
 - public -> /home/u310942610/domains/3dtilesnederland.nl/public_html/test
 
@@ -63,10 +69,13 @@ bevestigd. MAIL_REDIRECT_TO vereist bij ingeschakelde mail. APP_DEBUG=false,
 GOOGLE_AUTH_ENABLED=false, BILLING_ENABLED=false en BILLING_CALLBACK_ENABLED=false.
 
 De bestaande TEST-map is een submap van de WordPress-webroot. De gegenereerde
-.htaccess weigert een andere HTTP-host en vereist Basic Auth; vóór activering
-moeten we beide controleren, inclusief toegang via de parent-domain/test/ route.
-Controleer ook dat HTTP geen onversleutelde Basic Auth-challenge geeft (HTTPS eerst
-forceren in Hostinger), en dat CDN geen accountresponses cachet.
+.htaccess weigert een andere HTTP-host en niet-toegestane client-IP-adressen.
+Controleer vóór activering: toegestane IP 200 op statische pagina, andere IP 403,
+ook via CDN, direct origin en parent-domain/test/. Controleer dat een niet-toegestane
+client met gespoofte X-Forwarded-For/X-Real-IP headers nog steeds 403 krijgt.
+Test HTTP -> HTTPS en dat CDN geen accountresponses cachet.
+Als een IP-check of de IP-identiteit achter de CDN niet klopt, laat accountfunctionaliteit
+uit en publiceer geen applicatie totdat de toegangscontrole is hersteld.
 
 Voor rollback bewaren we de bestaande .htaccess en default.php én de voorgaande
 apprelease buiten de webroot. Geen --delete op de parent-site. De eerste upload
