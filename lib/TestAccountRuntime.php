@@ -32,7 +32,8 @@ final class TestAccountRuntime
     public static function billingClientId(string|false $env): string
     {
         return match ($env) {
-            'local', 'prod' => '3dtilesnederland',
+            'local' => '3dtilesnederland-local',
+            'prod' => '3dtilesnederland',
             'test' => '3dtilesnederland-test',
             default => throw new LogicException('Billing environment unavailable')
         };

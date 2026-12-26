@@ -44,16 +44,16 @@ check(TestAccountRuntime::billingDatabase('test')==='u310942610_3dtiles_test','T
 check(TestAccountRuntime::billingDatabase('local')==='u310942610_3dtiles_local','LOCAL billing DB');
 $cfg=['test','true',$url,'3dtilesnederland-test','unit-secret','false'];
 check(TestAccountRuntime::billingConfigured(...$cfg),'TEST billing enabled in exact scope');
-foreach ([0=>['prod','local'],1=>['false'],2=>['http://127.0.0.1/api/v1','https://other.invalid/api/v1'],3=>['3dtilesnederland','3dcitytour'],4=>['','bad secret'],5=>['true',false]] as $i=>$values) {
+foreach ([0=>['prod','local'],1=>['false'],2=>['http://127.0.0.1/api/v1','https://other.invalid/api/v1'],3=>['3dtilesnederland-local','3dtilesnederland','3dcitytour'],4=>['','bad secret'],5=>['true',false]] as $i=>$values) {
     foreach ($values as $v) {
         $args=$cfg;$args[$i]=$v;
         check(!TestAccountRuntime::billingConfigured(...$args),'TEST billing config rejects field '.$i);
     }
 }
-check(TestAccountRuntime::billingConfigured('local','true',$url,'3dtilesnederland','local-secret',false),'LOCAL billing unchanged');
+check(TestAccountRuntime::billingConfigured('local','true',$url,'3dtilesnederland-local','local-secret',false),'LOCAL billing unchanged');
 $reconcile=['test','litespeed',true,'true',$h,'true',$url,'3dtilesnederland-test','unit-secret','false'];
 check(TestAccountRuntime::billingReconciliationAllowed(...$reconcile),'Protected TEST reconciliation');
-foreach ([0=>['prod'],1=>['cli','cli-server'],2=>[false],3=>['false'],4=>['3dtilesnederland.nl'],5=>['false'],6=>['https://other.invalid/api/v1'],7=>['3dtilesnederland'],8=>[''],9=>['true']] as $i=>$values) {
+foreach ([0=>['prod'],1=>['cli','cli-server'],2=>[false],3=>['false'],4=>['3dtilesnederland.nl'],5=>['false'],6=>['https://other.invalid/api/v1'],7=>['3dtilesnederland-local','3dtilesnederland'],8=>[''],9=>['true']] as $i=>$values) {
     foreach ($values as $v) {
         $args=$reconcile;$args[$i]=$v;
         check(!TestAccountRuntime::billingReconciliationAllowed(...$args),'TEST reconciliation rejects field '.$i);

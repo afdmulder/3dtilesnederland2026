@@ -7,7 +7,7 @@ require __DIR__.'/../lib/BillingClient.php';
 putenv('APP_ENV=local');
 putenv('BILLING_ENABLED=true');
 putenv('BILLING_API_URL=https://billing.example.invalid/api/v1');
-putenv('BILLING_CLIENT_ID=3dtilesnederland');
+putenv('BILLING_CLIENT_ID=3dtilesnederland-local');
 putenv('BILLING_CLIENT_SECRET=unit-test-only');
 $uuid = '12345678-1234-4234-8234-123456789abc';
 $requestId = 'checkout-test-1234';
@@ -19,7 +19,7 @@ $transport = static function(string $url, array $headers, ?string $body) use (&$
     $path = parse_url($url, PHP_URL_PATH);
     $response = $result ?? match ($path) {
         '/api/v1/health','/api/v1/ready' => ['ok'=>true],
-        '/api/v1/application' => ['id'=>'3dtilesnederland'],
+        '/api/v1/application' => ['id'=>'3dtilesnederland-local'],
         '/api/v1/products' => ['products'=>[['code'=>'standard']]],
         '/api/v1/checkout' => ['url'=>'https://checkout.stripe.com/c/pay/cs_test_example','session_id'=>'cs_test_example'],
         '/api/v1/portal' => ['url'=>'https://billing.stripe.com/p/session/example'],
@@ -42,7 +42,7 @@ $c = new BillingClient($transport);
 $c->verifyConfiguration();
 check('Configuration verification', count($calls)===4);
 check('Health unauthenticated', $calls[0][1]===['Accept: application/json']);
-check('Application credentials', in_array('X-Client-Id: 3dtilesnederland',$calls[2][1],true)
+check('Application credentials', in_array('X-Client-Id: 3dtilesnederland-local',$calls[2][1],true)
     && in_array('X-Client-Secret: unit-test-only',$calls[2][1],true));
 $checkout=$c->createCheckout($uuid,$requestId);
 check('Checkout response', $checkout['session_id']==='cs_test_example');
@@ -77,7 +77,7 @@ check('Disabled configuration rejected', rejects(fn()=>new BillingClient($transp
 putenv('BILLING_ENABLED=true');
 putenv('BILLING_CLIENT_ID=3dcitytour');
 check('Foreign application rejected', rejects(fn()=>new BillingClient($transport),RuntimeException::class,503));
-putenv('BILLING_CLIENT_ID=3dtilesnederland');
+putenv('BILLING_CLIENT_ID=3dtilesnederland-local');
 putenv('BILLING_API_URL=http://example.invalid/api/v1');
 check('Remote HTTP rejected', rejects(fn()=>new BillingClient($transport),RuntimeException::class,503));
 putenv('BILLING_API_URL=http://127.0.0.1:8080/api/v1');

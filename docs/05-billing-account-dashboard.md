@@ -33,7 +33,7 @@ Expired/failed checkout recovery is subject to existing central policy.
 ## Verify before Checkout
 
 - Local .env: BILLING_ENABLED=true, BILLING_API_URL exact TEST URL,
-  BILLING_CLIENT_ID=3dtilesnederland, relevant TEST client secret.
+  BILLING_CLIENT_ID=3dtilesnederland-local, relevant TEST client secret.
 - php scripts/check-billing-connection.php
 - Verify test Stripe STANDARD price EUR 7.95 in Billing TEST.
 - Check registered TEST return/callback URLs; do not change production settings.

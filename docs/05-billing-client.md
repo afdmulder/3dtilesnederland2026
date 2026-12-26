@@ -9,11 +9,11 @@ Local .env configuration (maintained manually; not committed):
 
     BILLING_ENABLED=false
     BILLING_API_URL=
-    BILLING_CLIENT_ID=3dtilesnederland
+    BILLING_CLIENT_ID=3dtilesnederland-local
     BILLING_CLIENT_SECRET=
 
 Enable only after configuring the correct billing TEST endpoint and the
-3dtilesnederland TEST credential. APP_ENV=local may target billing TEST for
+3dtilesnederland-local credential in central Billing TEST. APP_ENV=local may target billing TEST for
 integration tests. Confirm the URL and credential environment independently:
 the current billing application endpoint identifies the application but does
 not return the central APP_ENV. Do not configure production credentials in

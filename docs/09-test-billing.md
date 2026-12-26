@@ -1,7 +1,7 @@
 # TEST phase 2: hosted Billing, no public callback or keys
 
-Scope: test.3dtilesnederland.nl only. Existing LOCAL client remains
-3dtilesnederland. Hosted TEST uses 3dtilesnederland-test, with its own
+Scope: test.3dtilesnederland.nl only. LOCAL client now uses
+3dtilesnederland-local (renamed after phase 2). Hosted TEST uses 3dtilesnederland-test, with its own
 credential and Stripe sandbox product price (standard, EUR 795 cents/month).
 The separate billing application is already registered. No migration or
 billing-service deployment is needed. Production is not enabled.

@@ -9,7 +9,7 @@ try {
     if (getenv('APP_ENV') !== 'local') throw new RuntimeException('Local environment required');
     $client = new BillingClient();
     $client->verifyConfiguration();
-    echo "PASS | Billing health, ready, application=3dtilesnederland, product=standard\n";
+    echo "PASS | Billing health, ready, application=3dtilesnederland-local, product=standard\n";
 } catch (Throwable $e) {
     // Never print secrets, external response bodies, or hosted session URLs.
     fwrite(STDERR, 'FAIL | Billing configuration or connectivity (code '.(int)$e->getCode().")\n");
