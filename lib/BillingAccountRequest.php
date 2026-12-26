@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/ApiRequest.php';
+require_once __DIR__.'/TestAccountRuntime.php';
 require_once __DIR__.'/ApiResponse.php';
 require_once __DIR__.'/AuthSession.php';
 require_once __DIR__.'/AccountAuthorization.php';
@@ -13,18 +14,17 @@ require_once __DIR__.'/BillingAccountView.php';
 
 final class BillingAccountRequest
 {
-    // This first UI integration deliberately cannot create production payments.
-    private const TEST_URL = 'https://billing-test.urbanpixels.nl/api/v1';
+    // This UI integration deliberately cannot create production payments.
 
     public static function initialize(): array
     {
         ApiRequest::requireMethod('GET','POST');
-        if (PHP_SAPI !== 'cli-server' || getenv('APP_ENV') !== 'local') {
-            ApiResponse::error('BILLING_UNAVAILABLE','Local billing only.',503);
+        if (!TestAccountRuntime::allowed()) {
+            ApiResponse::error('BILLING_UNAVAILABLE','Protected billing environment required.',503);
         }
         $pdo = database_pdo();
-        if ($pdo->query('SELECT DATABASE()')->fetchColumn() !== 'u310942610_3dtiles_local') {
-            ApiResponse::error('BILLING_UNAVAILABLE','Local billing database required.',503);
+        if ($pdo->query('SELECT DATABASE()')->fetchColumn() !== TestAccountRuntime::billingDatabase(getenv('APP_ENV'))) {
+            ApiResponse::error('BILLING_UNAVAILABLE','Billing environment database required.',503);
         }
         $user = AuthSession::current($pdo);
         if (!$user) {
@@ -53,10 +53,9 @@ final class BillingAccountRequest
 
     public static function configured(): bool
     {
-        return getenv('BILLING_ENABLED') === 'true'
-            && rtrim(getenv('BILLING_API_URL') ?: '', '/') === self::TEST_URL
-            && getenv('BILLING_CLIENT_ID') === '3dtilesnederland'
-            && (getenv('BILLING_CLIENT_SECRET') ?: '') !== '';
+        return TestAccountRuntime::billingConfigured(getenv('APP_ENV'),getenv('BILLING_ENABLED'),
+            getenv('BILLING_API_URL'),getenv('BILLING_CLIENT_ID'),getenv('BILLING_CLIENT_SECRET'),
+            getenv('BILLING_CALLBACK_ENABLED'));
     }
 
     public static function client(): BillingClient

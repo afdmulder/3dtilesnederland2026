@@ -14,6 +14,7 @@ PRIVATE = '/home/u310942610/private/3dtilesnederland.nl/test'
 ENDPOINTS = ('csrf', 'register', 'verify-email', 'resend-verification',
              'login', 'logout', 'me', 'forgot-password', 'reset-password',
              'google-login', 'google-callback')
+BILLING_ENDPOINTS = ('account',)
 STATIC_SUFFIXES = {'.html', '.css', '.js', '.mjs', '.webp', '.png', '.jpg', '.jpeg', '.json'}
 HTACCESS_TEMPLATE = r'''# 3DTilesNederland TEST only; do not install on the main domain.
 <FilesMatch "\.(php4|php5|php3|php2|php|phtml)$">
@@ -71,8 +72,9 @@ def htaccess(allowed_ips):
     return HTACCESS_TEMPLATE.replace('__IP_ACCESS__', '\n'.join(rules))
 
 
-def wrapper(endpoint, allowed_ips):
-    if endpoint not in ENDPOINTS:
+def wrapper(endpoint, allowed_ips, group='account'):
+    if not ((group == 'account' and endpoint in ENDPOINTS) or
+            (group == 'billing' and endpoint in BILLING_ENDPOINTS)):
         raise ValueError('Not an allowed endpoint')
     ips = normalize_ips(allowed_ips)
     php_ips = ', '.join(repr(ip) for ip in ips)
@@ -91,7 +93,7 @@ if (strtolower((string)($_SERVER['HTTP_HOST'] ?? '')) !== '{HOST}'
 }}
 if (!putenv('DEPLOYMENT_ENV=test')) {{ http_response_code(503); exit; }}
 define('TILES_TEST_ENTRYPOINT', true);
-require '{PRIVATE}/app/api/account/{endpoint}.php';
+require '{PRIVATE}/app/api/{group}/{endpoint}.php';
 '''
 
 
@@ -121,7 +123,7 @@ def private_files(root):
     # Only the application source. No .env, vendor, tests or deployment credentials.
     names = checked_files(root, {'api': {'.php'}, 'config': {'.php'}, 'lib': {'.php'},
                                  'database/migrations': {'.sql'}, 'database/seeds': {'.sql'}})
-    for name in ('composer.json', 'composer.lock', 'scripts/migrate.php', 'scripts/seed.php', 'scripts/lib/sql-parser.php'):
+    for name in ('composer.json', 'composer.lock', 'scripts/migrate.php', 'scripts/seed.php', 'scripts/lib/sql-parser.php', 'scripts/check-test-billing-connection.php'):
         path = root / name
         if not path.is_file() or path.is_symlink():
             raise ValueError(f'Missing or unsafe file: {name}')
@@ -159,12 +161,15 @@ def stage(root, output, allowed_ips):
         (pub / 'api/account').mkdir(parents=True, exist_ok=True)
         for endpoint in ENDPOINTS:
             (pub / 'api/account' / (endpoint + '.php')).write_text(wrapper(endpoint, allowed_ips))
+        (pub / 'api/billing').mkdir(parents=True, exist_ok=True)
+        for endpoint in BILLING_ENDPOINTS:
+            (pub / 'api/billing' / (endpoint + '.php')).write_text(wrapper(endpoint, allowed_ips, 'billing'))
         (parent / 'manifest.json').write_text(json.dumps({
-            'stage': 'test-accounts-1-google', 'host': HOST, 'private_target': PRIVATE + '/app',
+            'stage': 'test-accounts-2-billing', 'host': HOST, 'private_target': PRIVATE + '/app',
             'access_policy': 'explicit-ip-allowlist', 'allowed_ip_count': len(allowed_ips),
             'public_target': '/home/u310942610/domains/3dtilesnederland.nl/public_html/test',
             'git_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(),
-            'private_files': len(private), 'static_files': len(static), 'account_routes': list(ENDPOINTS)
+            'private_files': len(private), 'static_files': len(static), 'account_routes': list(ENDPOINTS), 'billing_routes': list(BILLING_ENDPOINTS)
         }, indent=2)+'\n')
         if output.exists() or output.is_symlink():
             raise ValueError('Destination already exists')
@@ -187,7 +192,7 @@ def main():
     if root == output or root in output.parents or output.exists() or not output.parent.is_dir():
         parser.error('Choose a new output directory outside the repo with an existing parent.')
     names = private_files(root)
-    print(f'Private allowlist: {len(names)} files; public account routes: {len(ENDPOINTS)}.')
+    print(f'Private allowlist: {len(names)} files; public account routes: {len(ENDPOINTS)}; billing routes: {len(BILLING_ENDPOINTS)}.')
     print(f'Output: {output}. No .env, vendor or credentials included.')
     if args.dry_run:
         print('DRY RUN OK — no build, no files created, no upload.')

@@ -40,9 +40,9 @@ function showUser(user){
   $('account-name').textContent=user.display_name||'Mijn account';
   $('account-email').textContent=user.email;
   message('Je bent ingelogd.','success');
-  const intro=document.querySelector('.page-intro p');if(intro)intro.textContent=hostedTest?'TEST: accountbeheer. Abonnementen en API-keys volgen in de volgende fase.':'Beheer je abonnement en toegang tot datasets.';
-  if(hostedTest){document.querySelector('.billing-card').hidden=true;document.querySelector('.key-card').hidden=true;}
-  if(!hostedTest)startBilling();
+  const intro=document.querySelector('.page-intro p');if(intro)intro.textContent=hostedTest?'TEST: accountbeheer en abonnementen. API-keys volgen in de volgende fase.':'Beheer je abonnement en toegang tot datasets.';
+  if(hostedTest)document.querySelector('.key-card').hidden=true;
+  startBilling();
 }
 function showGuest(){
   stopBilling();
@@ -85,7 +85,7 @@ for(const form of forms)form.addEventListener('submit',async e=>{
 $('logout').addEventListener('click',async()=>{
   if(busy)return;setBusy(true);stopBilling();message('Uitloggen…');
   try{await client.logout();if(hostedTest)googleAvailable=await client.googleAvailable();showGuest();message('Je bent uitgelogd.','success');}
-  catch(e){message(errorText(e),'error');if(!hostedTest)startBilling();}
+  catch(e){message(errorText(e),'error');startBilling();}
   finally{setBusy(false);}
 });
 $('google-login').addEventListener('click',async()=>{

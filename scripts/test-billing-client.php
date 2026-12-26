@@ -84,5 +84,26 @@ putenv('BILLING_API_URL=http://127.0.0.1:8080/api/v1');
 check('Local loopback allowed', new BillingClient($transport) instanceof BillingClient);
 putenv('APP_ENV=test');
 check('TEST loopback HTTP rejected', rejects(fn()=>new BillingClient($transport),RuntimeException::class,503));
+putenv('BILLING_API_URL=https://billing-test.urbanpixels.nl/api/v1');
+check('TEST rejects LOCAL client ID', rejects(fn()=>new BillingClient($transport),RuntimeException::class,503));
+putenv('BILLING_CLIENT_ID=3dtilesnederland-test');
+$testTransport = static function(string $url, array $headers, ?string $body): array {
+    $path=parse_url($url, PHP_URL_PATH);
+    if ($path !== '/api/v1/health' && !in_array('X-Client-Id: 3dtilesnederland-test',$headers,true)) {
+        throw new RuntimeException('Wrong client ID in request');
+    }
+    return [200,json_encode(match ($path) {
+        '/api/v1/health','/api/v1/ready'=>['ok'=>true],
+        '/api/v1/application'=>['id'=>'3dtilesnederland-test'],
+        '/api/v1/products'=>['products'=>[['code'=>'standard']]],
+        default=>throw new RuntimeException('Unexpected URL')
+    },JSON_THROW_ON_ERROR)];
+};
+(new BillingClient($testTransport))->verifyConfiguration();
+check('TEST identity and header verified', true);
+putenv('BILLING_API_URL=https://example.invalid/api/v1');
+check('TEST rejects unexpected billing host', rejects(fn()=>new BillingClient($transport),RuntimeException::class,503));
+putenv('APP_ENV=local');
+check('LOCAL rejects hosted TEST client ID', rejects(fn()=>new BillingClient($transport),RuntimeException::class,503));
 echo "$passed/$total TESTS PASSED\n";
 exit($passed===$total ? 0 : 1);

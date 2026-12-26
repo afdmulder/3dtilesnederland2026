@@ -3,9 +3,10 @@ declare(strict_types=1);
 
 require_once __DIR__.'/BillingSubscriptionProjection.php';
 require_once __DIR__.'/AuditLog.php';
+require_once __DIR__.'/TestAccountRuntime.php';
 
 /**
- * LOCAL CLI or integrated local HTTP. Call only with an authorized account UUID
+ * LOCAL CLI/HTTP or protected TEST HTTP. Call only with an authorized account UUID
  * and a trusted server-side billing fetcher, never a request-supplied snapshot.
  */
 final class BillingSubscriptionReconciler
@@ -16,16 +17,21 @@ final class BillingSubscriptionReconciler
      */
     public static function refresh(PDO $pdo, string $accountUuid, callable $fetch): array
     {
-        if (!in_array(PHP_SAPI, ['cli', 'cli-server'], true) || getenv('APP_ENV') !== 'local'
-            || $pdo->query('SELECT DATABASE()')->fetchColumn() !== 'u310942610_3dtiles_local') {
-            throw new LogicException('LOCAL billing reconciliation required');
+        $env = getenv('APP_ENV');
+        if (!TestAccountRuntime::billingReconciliationAllowed($env, PHP_SAPI,
+                defined('TILES_TEST_ENTRYPOINT') && TILES_TEST_ENTRYPOINT === true,
+                getenv('TEST_ACCOUNT_ENABLED'), (string)($_SERVER['HTTP_HOST'] ?? ''),
+                getenv('BILLING_ENABLED'), getenv('BILLING_API_URL'), getenv('BILLING_CLIENT_ID'),
+                getenv('BILLING_CLIENT_SECRET'), getenv('BILLING_CALLBACK_ENABLED'))
+            || $pdo->query('SELECT DATABASE()')->fetchColumn() !== TestAccountRuntime::billingDatabase($env)) {
+            throw new LogicException('Protected billing reconciliation required');
         }
         if ($pdo->inTransaction()) throw new LogicException('Independent connection transaction required');
         if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D', $accountUuid)) {
             throw new InvalidArgumentException('Invalid account UUID');
         }
 
-        $name = '3dt:billing:'.hash('sha256', 'local:'.$accountUuid);
+        $name = '3dt:billing:'.hash('sha256', $env.':'.$accountUuid);
         $name = substr($name, 0, 64);
         $owned = self::query($pdo, 'SELECT IS_USED_LOCK(?) = CONNECTION_ID()', [$name])->fetchColumn();
         if ((int)$owned === 1) throw new LogicException('Recursive billing refresh');

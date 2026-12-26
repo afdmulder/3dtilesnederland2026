@@ -2,6 +2,7 @@ import {setKeyContext,stopKeys} from './key-account.js';
 import {createBillingAccountClient,checkoutRequestId} from './billing-account-client.mjs';
 import {reserveStripeTab,navigateStripeTab,closeUnusedStripeTab} from './stripe-tab.mjs';
 const client=createBillingAccountClient();
+const hostedTest=location.hostname==='test.3dtilesnederland.nl';
 const $=id=>document.getElementById(id);
 let generation=0,active=false,busy=false,state=null,waiting=0,waitingMode=null,linkMode=null,timer=null,localRequest=null;
 const statusLabels={free:'Gratis',cancelled:'Opgezegd',incomplete:'Betaling nog niet afgerond',trialing:'Proefperiode',active:'Actief',past_due:'Betaling achterstallig',unpaid:'Onbetaald',paused:'Gepauzeerd'};
@@ -25,10 +26,10 @@ function render(data){
   $('billing-status').textContent=statusLabels[s.status]+(s.cancel_at_period_end?' · Opzegging ingepland':'');
   $('billing-price').textContent=new Intl.NumberFormat('nl-NL',{style:'currency',currency:s.currency}).format(s.price_monthly_cents/100)+' / maand';
   $('billing-period').textContent=s.period_end_utc??'—';
-  $('billing-access').textContent=s.api_access?'Actief':'Geen toegang';
+  $('billing-access').textContent=hostedTest?(s.api_access?'DATA-recht bevestigd · levering volgt':'Geen DATA-recht'):s.api_access?'Actief':'Geen toegang';
   $('billing-keys-summary').textContent=s.api_access?('Maximaal '+s.max_api_keys+' API-keys, '+s.max_origins_per_key+' origins per key.'):'Beschikbaar met een geldig DATA-abonnement.';
   $('billing-details').hidden=false;
-  setKeyContext(data.account_id,s.api_access,s.max_api_keys,s.max_origins_per_key);
+  if(!hostedTest)setKeyContext(data.account_id,s.api_access,s.max_api_keys,s.max_origins_per_key);
   if(s.plan==='DATA'){
     try{localStorage.removeItem('3dt:local:checkout:'+data.account_id);}catch{}
     localRequest=null;
@@ -41,7 +42,7 @@ function errorText(e){
   if(e.code==='BILLING_QUARANTINED')return 'Het abonnement moet worden gecontroleerd. De laatst bekende gegevens zijn mogelijk niet actueel.';
   if(e.status===409)return 'Er bestaat mogelijk al een betaalaanvraag of abonnement. Ververs eerst de status.';
   if(e.status===429)return 'Te veel aanvragen. Probeer het over enkele minuten opnieuw.';
-  return 'Billing is tijdelijk niet bereikbaar. Controleer de lokale TEST-configuratie of probeer later opnieuw.';
+  return 'Billing is tijdelijk niet bereikbaar. Controleer de TEST-configuratie of probeer later opnieuw.';
 }
 function newId(renew=false){
   try{return checkoutRequestId(localStorage,state.account_id,()=>crypto.randomUUID(),renew);}
@@ -64,7 +65,7 @@ async function run(action,renew=false){
       notice(data.subscription.billing_available?'':'Billing TEST is nog niet geconfigureerd.');
       if(action==='refresh'&&data.subscription.plan==='FREE'&&waiting>Date.now())notice('Nog geen betaald abonnement bevestigd. Na betaling kan verwerking even duren.');
       if(waitingMode==='checkout'&&data.subscription.plan==='DATA'&&data.subscription.api_access&&waiting>Date.now()){
-        waiting=0;clearLink();notice('Je DATA-toegang is bevestigd.');
+        waiting=0;clearLink();notice(hostedTest?'Je DATA-abonnement is bevestigd. API-keybeheer volgt later.':'Je DATA-toegang is bevestigd.');
       }
     }else{
       const url=action==='checkout'?await client.checkout(newId(renew)):await client.portal();

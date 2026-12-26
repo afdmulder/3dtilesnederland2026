@@ -49,6 +49,6 @@ try {
     $code=(int)$e->getCode();
     if ($code===409) ApiResponse::error('BILLING_CONFLICT','A billing operation or checkout already exists.',409);
     if ($code===429) ApiResponse::error('RATE_LIMITED','Try again later.',429);
-    error_log('Local billing account operation failed.');
+    error_log('Billing account operation failed.');
     ApiResponse::error('BILLING_UNAVAILABLE','Billing unavailable; confirmed access is not changed by a failed connection.',503);
 }

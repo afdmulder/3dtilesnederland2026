@@ -19,6 +19,45 @@ final class TestAccountRuntime
             getenv('TEST_ACCOUNT_ENABLED'), (string)($_SERVER['HTTP_HOST'] ?? ''));
     }
 
+    /** Billing HTTP uses the identical protected account runtime. */
+    public static function billingDatabase(string|false $env): string
+    {
+        return match ($env) {
+            'local' => 'u310942610_3dtiles_local',
+            'test' => 'u310942610_3dtiles_test',
+            default => throw new LogicException('Billing environment unavailable')
+        };
+    }
+
+    public static function billingClientId(string|false $env): string
+    {
+        return match ($env) {
+            'local', 'prod' => '3dtilesnederland',
+            'test' => '3dtilesnederland-test',
+            default => throw new LogicException('Billing environment unavailable')
+        };
+    }
+
+    public static function billingConfigured(string|false $env, string|false $enabled,
+        string|false $url, string|false $id, string|false $secret, string|false $callback): bool
+    {
+        return in_array($env, ['local','test'], true)
+            && $enabled === 'true'
+            && rtrim($url ?: '', '/') === 'https://billing-test.urbanpixels.nl/api/v1'
+            && $id === self::billingClientId($env)
+            && is_string($secret) && preg_match('/^[\x21-\x7e]+$/D', $secret) === 1
+            && ($env !== 'test' || $callback === 'false');
+    }
+
+    public static function billingReconciliationAllowed(string|false $env, string $sapi, bool $entry,
+        string|false $accountEnabled, string $host, string|false $billingEnabled,
+        string|false $url, string|false $id, string|false $secret, string|false $callback): bool
+    {
+        if ($env === 'local') return in_array($sapi, ['cli','cli-server'], true);
+        return $env === 'test' && self::allows($env,$sapi,$entry,$accountEnabled,$host)
+            && self::billingConfigured($env,$billingEnabled,$url,$id,$secret,$callback);
+    }
+
     public static function googleConfig(string|false $env, string $sapi, bool $entry,
         string|false $accountEnabled, string $host, string|false $googleEnabled,
         string|false $id, string|false $secret, string|false $redirect): array

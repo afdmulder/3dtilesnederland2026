@@ -1,13 +1,15 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__.'/TestAccountRuntime.php';
+
 /**
  * Server-side client for the independent UrbanPixels billing service.
  * External user IDs are account UUIDs, never email addresses or user UUIDs.
  */
 final class BillingClient
 {
-    private const CLIENT_ID = '3dtilesnederland';
+    private string $clientId;
     private const PRODUCT = 'standard';
     private string $baseUrl;
     private string $secret;
@@ -32,11 +34,13 @@ final class BillingClient
             || !(($parts['scheme'] ?? '') === 'https'
                 || ($env === 'local' && ($parts['scheme'] ?? '') === 'http'
                     && in_array($parts['host'] ?? '', ['localhost','127.0.0.1','[::1]'], true)))
-            || getenv('BILLING_CLIENT_ID') !== self::CLIENT_ID
+            || ($env === 'test' && $url !== 'https://billing-test.urbanpixels.nl/api/v1')
+            || getenv('BILLING_CLIENT_ID') !== TestAccountRuntime::billingClientId($env)
             || $secret === '' || !preg_match('/^[\x21-\x7e]+$/D', $secret)) {
             throw new RuntimeException('Invalid billing configuration', 503);
         }
 
+        $this->clientId = TestAccountRuntime::billingClientId($env);
         $this->baseUrl = $url;
         $this->secret = $secret;
         $this->transport = $transport === null
@@ -49,7 +53,7 @@ final class BillingClient
     {
         if (($this->request('/health', null, false)['ok'] ?? null) !== true
             || ($this->request('/ready')['ok'] ?? null) !== true
-            || ($this->request('/application')['id'] ?? null) !== self::CLIENT_ID) {
+            || ($this->request('/application')['id'] ?? null) !== $this->clientId) {
             throw new RuntimeException('Billing application verification failed', 502);
         }
         $products = $this->request('/products')['products'] ?? null;
@@ -130,7 +134,7 @@ final class BillingClient
     {
         $headers = ['Accept: application/json'];
         if ($authenticated) {
-            $headers[] = 'X-Client-Id: '.self::CLIENT_ID;
+            $headers[] = 'X-Client-Id: '.$this->clientId;
             $headers[] = 'X-Client-Secret: '.$this->secret;
         }
         if ($payload !== null) $headers[] = 'Content-Type: application/json';

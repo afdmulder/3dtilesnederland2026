@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "npm run build && php -S 127.0.0.1:8080 -t dist scripts/dev-router.php",
-    "test": "npm run build && node scripts/test.mjs && node --test scripts/test-account-client.mjs scripts/test-billing-account-client.mjs scripts/test-stripe-tab.mjs scripts/test-key-client.mjs",
+    "test": "npm run build && node scripts/test.mjs && node --test scripts/test-account-client.mjs scripts/test-billing-account-client.mjs scripts/test-stripe-tab.mjs scripts/test-key-client.mjs scripts/test-hosted-billing.mjs",
     "dev:preview": "npm run build && node scripts/serve.mjs"
   },
   "dependencies": {

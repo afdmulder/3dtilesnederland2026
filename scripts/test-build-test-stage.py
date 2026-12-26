@@ -44,5 +44,16 @@ class StageSecurityTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 builder.wrapper(endpoint, self.ips)
 
+    def test_billing_only_account_route(self):
+        self.assertEqual(builder.BILLING_ENDPOINTS, ('account',))
+        php = builder.wrapper('account', self.ips, 'billing')
+        self.assertIn('/app/api/billing/account.php', php)
+        self.assertIn("define('TILES_TEST_ENTRYPOINT', true)", php)
+        self.assertIn('$remote === false || !in_array($remote, $allowed, true)', php)
+        self.assertLess(php.index('http_response_code(403)'), php.index('require '))
+        for group, endpoint in [('billing','notification'), ('billing','callback'), ('keys','list'), ('account','account'), ('billing','../account')]:
+            with self.assertRaises(ValueError):
+                builder.wrapper(endpoint, self.ips, group)
+
 if __name__ == '__main__':
     unittest.main()
