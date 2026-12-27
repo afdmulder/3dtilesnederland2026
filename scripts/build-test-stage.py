@@ -15,6 +15,9 @@ ENDPOINTS = ('csrf', 'register', 'verify-email', 'resend-verification',
              'login', 'logout', 'me', 'forgot-password', 'reset-password',
              'google-login', 'google-callback')
 BILLING_ENDPOINTS = ('account',)
+KEY_ENDPOINTS = ('list', 'detail', 'create', 'update', 'deactivate', 'reactivate', 'revoke',
+                 'origins/list', 'origins/add', 'origins/remove',
+                 'datasets/list', 'datasets/add', 'datasets/remove')
 CALLBACK_ENDPOINT = 'notification'
 CALLBACK_PATH = '/api/billing/notification.php'
 STATIC_SUFFIXES = {'.html', '.css', '.js', '.mjs', '.webp', '.png', '.jpg', '.jpeg', '.json'}
@@ -88,10 +91,14 @@ def htaccess(allowed_ips):
 
 def wrapper(endpoint, allowed_ips, group='account'):
     if not ((group == 'account' and endpoint in ENDPOINTS) or
-            (group == 'billing' and endpoint in BILLING_ENDPOINTS)):
+            (group == 'billing' and endpoint in BILLING_ENDPOINTS) or
+            (group == 'keys' and endpoint in KEY_ENDPOINTS)):
         raise ValueError('Not an allowed endpoint')
     ips = normalize_ips(allowed_ips)
     php_ips = ', '.join(repr(ip) for ip in ips)
+    exact_path = (f"\n    || explode('?', (string)($_SERVER['REQUEST_URI'] ?? ''), 2)[0] !== '/api/keys/{endpoint}.php'"
+                  if group == 'keys' else '')
+    dedicated_marker = "\ndefine('TILES_TEST_KEY_ENTRYPOINT', true);" if group == 'keys' else ''
     return f'''<?php
 declare(strict_types=1);
 ini_set('display_errors', '0');
@@ -101,12 +108,12 @@ $remote = @inet_pton((string)($_SERVER['REMOTE_ADDR'] ?? ''));
 $allowed = array_map('inet_pton', [{php_ips}]);
 if (strtolower((string)($_SERVER['HTTP_HOST'] ?? '')) !== '{HOST}'
     || !in_array(PHP_SAPI, ['litespeed','fpm-fcgi','cgi-fcgi','apache2handler'], true)
-    || $remote === false || !in_array($remote, $allowed, true)) {{
+    || $remote === false || !in_array($remote, $allowed, true){exact_path}) {{
     http_response_code(403);
     exit;
 }}
 if (!putenv('DEPLOYMENT_ENV=test')) {{ http_response_code(503); exit; }}
-define('TILES_TEST_ENTRYPOINT', true);
+define('TILES_TEST_ENTRYPOINT', true);{dedicated_marker}
 require '{PRIVATE}/app/api/{group}/{endpoint}.php';
 '''
 
@@ -198,13 +205,17 @@ def stage(root, output, allowed_ips):
         for endpoint in BILLING_ENDPOINTS:
             (pub / 'api/billing' / (endpoint + '.php')).write_text(wrapper(endpoint, allowed_ips, 'billing'))
         (pub / 'api/billing' / (CALLBACK_ENDPOINT + '.php')).write_text(callback_wrapper())
+        for endpoint in KEY_ENDPOINTS:
+            target = pub / 'api/keys' / (endpoint + '.php')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(wrapper(endpoint, allowed_ips, 'keys'))
         (parent / 'manifest.json').write_text(json.dumps({
-            'stage': 'test-accounts-4-key-sync-private', 'host': HOST, 'private_target': PRIVATE + '/app',
+            'stage': 'test-accounts-4-key-management', 'host': HOST, 'private_target': PRIVATE + '/app',
             'access_policy': 'explicit-ip-allowlist-with-signed-callback',
             'callback_policy': 'exact-POST-HMAC', 'allowed_ip_count': len(allowed_ips),
             'public_target': '/home/u310942610/domains/3dtilesnederland.nl/public_html/test',
             'git_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(),
-            'private_files': len(private), 'static_files': len(static), 'account_routes': list(ENDPOINTS), 'billing_routes': list(BILLING_ENDPOINTS) + [CALLBACK_ENDPOINT]
+            'private_files': len(private), 'static_files': len(static), 'account_routes': list(ENDPOINTS), 'billing_routes': list(BILLING_ENDPOINTS) + [CALLBACK_ENDPOINT], 'key_routes': list(KEY_ENDPOINTS)
         }, indent=2)+'\n')
         if output.exists() or output.is_symlink():
             raise ValueError('Destination already exists')
@@ -227,7 +238,7 @@ def main():
     if root == output or root in output.parents or output.exists() or not output.parent.is_dir():
         parser.error('Choose a new output directory outside the repo with an existing parent.')
     names = private_files(root)
-    print(f'Private allowlist: {len(names)} files; public account routes: {len(ENDPOINTS)}; billing routes: {len(BILLING_ENDPOINTS) + 1}.')
+    print(f'Private allowlist: {len(names)} files; public account routes: {len(ENDPOINTS)}; billing routes: {len(BILLING_ENDPOINTS) + 1}; key routes: {len(KEY_ENDPOINTS)}.')
     print(f'Output: {output}. No .env, vendor or credentials included.')
     if args.dry_run:
         print('DRY RUN OK — no build, no files created, no upload.')

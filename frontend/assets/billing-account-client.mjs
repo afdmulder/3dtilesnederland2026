@@ -26,6 +26,7 @@ export function createBillingAccountClient(fetcher=globalThis.fetch){
         !['FREE','DATA'].includes(s.plan)||
         !['free','cancelled','incomplete','trialing','active','past_due','unpaid','paused'].includes(s.status)||
         !['api_access','billing_available','can_checkout','can_portal','cancel_at_period_end'].every(k=>typeof s[k]==='boolean')||
+        (Object.hasOwn(s,'api_key_management_available')&&typeof s.api_key_management_available!=='boolean')||
         !Number.isInteger(s.price_monthly_cents)||s.price_monthly_cents<0||s.currency!=='EUR'||
         !Number.isInteger(s.max_api_keys)||!Number.isInteger(s.max_origins_per_key)||
         ![s.period_start_utc,s.period_end_utc].every(v=>v===null||(typeof v==='string'&&/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(v))))throw new AccountError('INVALID_RESPONSE');

@@ -20,16 +20,21 @@ function controls(){
   $('billing-test-note').hidden=!s?.billing_available;
   for(const id of ['billing-checkout','billing-portal','billing-refresh','billing-new-request'])$(id).disabled=busy;
 }
+// Old backend responses lack the flag; hosted TEST then remains closed.
+function keyManagementAvailable(s){return !hostedTest||s?.api_key_management_available===true;}
 function render(data){
   state=data;const s=data.subscription;
   $('billing-plan').textContent=s.plan;
   $('billing-status').textContent=statusLabels[s.status]+(s.cancel_at_period_end?' · Opzegging ingepland':'');
   $('billing-price').textContent=new Intl.NumberFormat('nl-NL',{style:'currency',currency:s.currency}).format(s.price_monthly_cents/100)+' / maand';
   $('billing-period').textContent=s.period_end_utc??'—';
-  $('billing-access').textContent=hostedTest?(s.api_access?'DATA-recht bevestigd · levering volgt':'Geen DATA-recht'):s.api_access?'Actief':'Geen toegang';
+  const keyAvailable=keyManagementAvailable(s);
+  $('billing-access').textContent=hostedTest&&!keyAvailable?(s.api_access?'DATA-recht bevestigd · API-keybeheer niet beschikbaar':'Geen DATA-recht'):s.api_access?'Actief':'Geen toegang';
   $('billing-keys-summary').textContent=s.api_access?('Maximaal '+s.max_api_keys+' API-keys, '+s.max_origins_per_key+' origins per key.'):'Beschikbaar met een geldig DATA-abonnement.';
   $('billing-details').hidden=false;
-  if(!hostedTest)setKeyContext(data.account_id,s.api_access,s.max_api_keys,s.max_origins_per_key);
+  $('key-card').hidden=!keyAvailable;
+  if(keyAvailable)setKeyContext(data.account_id,s.api_access,s.max_api_keys,s.max_origins_per_key);
+  else stopKeys();
   if(s.plan==='DATA'){
     try{localStorage.removeItem('3dt:local:checkout:'+data.account_id);}catch{}
     localRequest=null;
@@ -65,7 +70,7 @@ async function run(action,renew=false){
       notice(data.subscription.billing_available?'':'Billing TEST is nog niet geconfigureerd.');
       if(action==='refresh'&&data.subscription.plan==='FREE'&&waiting>Date.now())notice('Nog geen betaald abonnement bevestigd. Na betaling kan verwerking even duren.');
       if(waitingMode==='checkout'&&data.subscription.plan==='DATA'&&data.subscription.api_access&&waiting>Date.now()){
-        waiting=0;clearLink();notice(hostedTest?'Je DATA-abonnement is bevestigd. API-keybeheer volgt later.':'Je DATA-toegang is bevestigd.');
+        waiting=0;clearLink();notice(keyManagementAvailable(data.subscription)?'Je DATA-toegang is bevestigd.':'Je DATA-abonnement is bevestigd. API-keybeheer is momenteel niet beschikbaar.');
       }
     }else{
       const url=action==='checkout'?await client.checkout(newId(renew)):await client.portal();
@@ -87,6 +92,9 @@ async function run(action,renew=false){
   }catch(e){
     if(my!==generation)return;
     notice(errorText(e));
+    if(hostedTest&&(action==='status'||action==='refresh')){
+      stopKeys();$('key-card').hidden=true;
+    }
     if(action==='checkout'&&e.status===409&&state?.subscription.can_checkout)$('billing-new-request').hidden=false;
     if(action==='status'){$('billing-status').textContent='Abonnement niet beschikbaar';$('billing-refresh').hidden=false;}
   }finally{if(!navigated)closeUnusedStripeTab(tab);if(my===generation){busy=false;controls();if(!state)$('billing-refresh').hidden=false;}}
@@ -103,7 +111,7 @@ $('billing-stripe-link').addEventListener('click',()=>beginWaiting(linkMode));
 window.addEventListener('focus',tick);
 document.addEventListener('visibilitychange',tick);
 export function stopBilling(){
-  stopKeys();
+  stopKeys();$('key-card').hidden=true;
   generation++;active=false;busy=false;state=null;waiting=0;waitingMode=null;linkMode=null;localRequest=null;
   clearInterval(timer);clearLink();notice();
   $('billing-details').hidden=true;$('billing-plan').textContent='';

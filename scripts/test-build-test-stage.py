@@ -3,6 +3,9 @@ import importlib.util
 from pathlib import Path
 import unittest
 import re
+import tempfile
+from unittest.mock import patch
+import json
 
 spec = importlib.util.spec_from_file_location('builder', Path(__file__).with_name('build-test-stage.py'))
 builder = importlib.util.module_from_spec(spec)
@@ -52,20 +55,67 @@ class StageSecurityTests(unittest.TestCase):
         self.assertIn("define('TILES_TEST_ENTRYPOINT', true)", php)
         self.assertIn('$remote === false || !in_array($remote, $allowed, true)', php)
         self.assertLess(php.index('http_response_code(403)'), php.index('require '))
-        for group, endpoint in [('billing','notification'), ('billing','callback'), ('keys','list'), ('account','account'), ('billing','../account')]:
+        for group, endpoint in [('billing','notification'), ('billing','callback'), ('keys','notification'), ('account','account'), ('billing','../account')]:
             with self.assertRaises(ValueError):
                 builder.wrapper(endpoint, self.ips, group)
 
-    def test_private_key_sync_only(self):
+    def test_private_key_sync_and_explicit_http_allowlist(self):
         names = {str(p) for p in builder.private_files(Path(__file__).resolve().parents[1])}
-        for name in ('lib/ApiKeyRuntime.php', 'scripts/sync-api-keys.php',
+        for name in ('lib/ApiKeyRuntime.php', 'lib/ApiKeyWebRuntime.php', 'scripts/sync-api-keys.php',
                      'scripts/sync-test-api-keys.php'):
             self.assertIn(name, names)
         self.assertNotIn('.env.test', names)
         self.assertNotIn('scripts/test-api-key-runtime.php', names)
-        for endpoint in ('list', 'create', 'datasets/list', '../scripts/sync-test-api-keys'):
+        self.assertNotIn('scripts/test-api-key-web-runtime.php', names)
+        self.assertEqual(len(builder.KEY_ENDPOINTS), 13)
+        self.assertEqual({f'api/keys/{endpoint}.php' for endpoint in builder.KEY_ENDPOINTS},
+                         {name for name in names if name.startswith('api/keys/')})
+        for endpoint in builder.KEY_ENDPOINTS:
+            php = builder.wrapper(endpoint, self.ips, 'keys')
+            self.assertIn("$_SERVER['REMOTE_ADDR']", php)
+            self.assertIn("$remote === false || !in_array($remote, $allowed, true)", php)
+            self.assertIn("define('TILES_TEST_ENTRYPOINT', true)", php)
+            self.assertIn("define('TILES_TEST_KEY_ENTRYPOINT', true)", php)
+            self.assertIn("putenv('DEPLOYMENT_ENV=test')", php)
+            self.assertIn(f"!== '/api/keys/{endpoint}.php'", php)
+            self.assertIn(f"'/home/u310942610/private/3dtilesnederland.nl/test/app/api/keys/{endpoint}.php'", php)
+            self.assertNotIn('HTTP_X_', php)
+            self.assertLess(php.index('http_response_code(403)'), php.index('require '))
+        for endpoint in ('../scripts/sync-test-api-keys', 'origins/../list', 'list.php', 'LIST', '/list',
+                         'datasets/notification', 'sync-api-keys', 'notification'):
             with self.assertRaises(ValueError):
                 builder.wrapper(endpoint, self.ips, 'keys')
+        self.assertNotIn('TILES_TEST_KEY_ENTRYPOINT', builder.wrapper('account',self.ips,'billing'))
+        self.assertNotIn('TILES_TEST_KEY_ENTRYPOINT', builder.callback_wrapper())
+
+    def test_stage_writes_only_explicit_key_routes(self):
+        # Exercise the actual stage writer without a server or a real Git checkout.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'fixture'
+            app_source = root / 'api/keys'
+            for endpoint in builder.KEY_ENDPOINTS:
+                path = app_source / (endpoint + '.php')
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('<?php // private fixture')
+            dist = root / 'frontend/dist'
+            (dist / 'account').mkdir(parents=True)
+            (dist / 'index.html').write_text('index')
+            (dist / 'account/index.html').write_text('account')
+            output = Path(tmp) / 'stage'
+            private = [Path('api/keys') / (endpoint + '.php') for endpoint in builder.KEY_ENDPOINTS]
+            with patch.object(builder, 'private_files', return_value=private), \
+                 patch.object(builder.subprocess, 'check_output', return_value='fixture-commit'):
+                builder.stage(root,output,self.ips)
+            keys = output / 'public/api/keys'
+            actual = {str(f.relative_to(keys)) for f in keys.rglob('*.php')}
+            self.assertEqual(actual, {endpoint+'.php' for endpoint in builder.KEY_ENDPOINTS})
+            for endpoint in builder.KEY_ENDPOINTS:
+                self.assertEqual((keys/(endpoint+'.php')).read_text(), builder.wrapper(endpoint,self.ips,'keys'))
+            manifest = json.loads((output/'manifest.json').read_text())
+            self.assertEqual(manifest['key_routes'], list(builder.KEY_ENDPOINTS))
+            self.assertEqual(manifest['stage'],'test-accounts-4-key-management')
+            self.assertEqual(manifest['billing_routes'], ['account','notification'])
+            self.assertEqual((output/'public/.htaccess').read_text(),builder.htaccess(self.ips))
 
     def test_exact_callback_exception(self):
         conf = builder.htaccess(self.ips)
@@ -102,6 +152,7 @@ class StageSecurityTests(unittest.TestCase):
             self.assertTrue(denied(host,'8.8.8.8',path,method))
         for bad in ('/', '/api/billing/account.php', '/assets/site.css',
                     '/api/account/login.php', '/other/notification.php',
+                    *('/api/keys/'+e+'.php' for e in builder.KEY_ENDPOINTS),
                     path+'/', path+'/extra', path.upper()):
             self.assertTrue(denied(host,'8.8.8.8',bad,'POST'))
         self.assertTrue(denied(host,'8.8.8.8',path,'POST','extra=1'))

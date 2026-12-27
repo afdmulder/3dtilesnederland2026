@@ -63,7 +63,7 @@ export const accountPage = `<section class="shell account-shell">
       </div>
       <p class="auth-hint" id="billing-test-note" hidden>Testomgeving: gebruik uitsluitend Stripe-testgegevens. Stripe opent direct in een nieuw tabblad. Keer daarna terug; Billing bevestigt je toegangsrechten.</p>
     </article>
-    <article class="auth-card key-card">
+    <article class="auth-card key-card" id="key-card" hidden>
       <div class="billing-heading"><div><h2>Mijn API-keys</h2><p id="billing-keys-summary">Abonnement ophalen…</p></div></div>
       <div id="key-panel" hidden>
         <div class="key-toolbar"><strong id="key-quota"></strong><button type="button" class="button secondary" id="key-reload">API-keys verversen</button></div>

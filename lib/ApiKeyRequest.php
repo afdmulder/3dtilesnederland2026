@@ -13,6 +13,7 @@ require_once __DIR__ . '/ApiRequest.php';
 require_once __DIR__ . '/ApiResponse.php';
 require_once __DIR__ . '/AuthSession.php';
 require_once __DIR__ . '/CsrfProtection.php';
+require_once __DIR__ . '/ApiKeyWebRuntime.php';
 
 
 final class ApiKeyRequest
@@ -32,13 +33,10 @@ final class ApiKeyRequest
 
 
         //--------------------------------------------------
-        // Restrict endpoints to local development
+        // Restrict endpoints to LOCAL or the dedicated protected TEST entrypoint
         //--------------------------------------------------
 
-        if (
-            getenv('APP_ENV') !== 'local' ||
-            PHP_SAPI !== 'cli-server'
-        ) {
+        if (!ApiKeyWebRuntime::requestAllowed()) {
 
             ApiResponse::error(
                 'API_KEYS_UNAVAILABLE',
@@ -53,6 +51,9 @@ final class ApiKeyRequest
         //--------------------------------------------------
 
         $pdo = database_pdo();
+        if (!ApiKeyWebRuntime::databaseMatches(getenv('APP_ENV'),$pdo->query('SELECT DATABASE()')->fetchColumn())) {
+            ApiResponse::error('API_KEYS_UNAVAILABLE','API key management is not available yet.',503);
+        }
 
         $user = AuthSession::current($pdo);
 

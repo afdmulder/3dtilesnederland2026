@@ -40,8 +40,7 @@ function showUser(user){
   $('account-name').textContent=user.display_name||'Mijn account';
   $('account-email').textContent=user.email;
   message('Je bent ingelogd.','success');
-  const intro=document.querySelector('.page-intro p');if(intro)intro.textContent=hostedTest?'TEST: accountbeheer en abonnementen. API-keys volgen in de volgende fase.':'Beheer je abonnement en toegang tot datasets.';
-  if(hostedTest)document.querySelector('.key-card').hidden=true;
+  const intro=document.querySelector('.page-intro p');if(intro)intro.textContent=hostedTest?'TEST: beheer je abonnement en toegang tot datasets.':'Beheer je abonnement en toegang tot datasets.';
   startBilling();
 }
 function showGuest(){

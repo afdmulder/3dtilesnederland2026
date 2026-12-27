@@ -16,7 +16,8 @@ function errorText(e){
     API_ACCESS_DENIED:'Je hebt geen geldige DATA-toegang.',DATASET_ACCESS_DENIED:'Deze dataset is niet beschikbaar voor je abonnement.',
     API_KEY_EXPIRED:'Deze API-key is verlopen.',API_KEY_REVOKED:'Deze API-key is definitief ingetrokken.',
     INVALID_REQUEST:'Controleer de ingevulde gegevens (origin inclusief protocol, zonder pad).',UNAUTHENTICATED:'Log opnieuw in.',
-    INVALID_CSRF_TOKEN:'Je sessie is verlopen. Log opnieuw in.'};
+    INVALID_CSRF_TOKEN:'Je sessie is verlopen. Log opnieuw in.',
+    API_KEYS_UNAVAILABLE:'API-keybeheer is tijdelijk niet beschikbaar.'};
   return messages[e.code]||'De actie is niet bevestigd. Ververs de lijst voordat je opnieuw probeert.';
 }
 function expired(k){return k.expires_at!==null&&Date.parse(k.expires_at.replace(' ','T')+'Z')<=Date.now();}

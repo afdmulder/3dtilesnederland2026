@@ -54,3 +54,13 @@ test('Persistent request ID reused per account, renewed only intentionally',()=>
   assert.equal(checkoutRequestId(storage,2,b),b());
   assert.equal(checkoutRequestId(storage,1,b,true),b());
 });
+test('Hosted key management signal accepts explicit booleans but rejects malformed values',async()=>{
+  for(const enabled of [true,false]){
+    const {client}=mock([ok({subscription:{...s,api_key_management_available:enabled},account_id:17})]);
+    assert.equal((await client.status()).subscription.api_key_management_available,enabled);
+  }
+  for(const invalid of ['true',1,null]){
+    const {client}=mock([ok({subscription:{...s,api_key_management_available:invalid},account_id:17})]);
+    await assert.rejects(client.status(),{code:'INVALID_RESPONSE'});
+  }
+});

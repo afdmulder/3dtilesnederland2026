@@ -11,6 +11,7 @@ require_once __DIR__.'/SubscriptionService.php';
 require_once __DIR__.'/BillingClient.php';
 require_once __DIR__.'/BillingSubscriptionReconciler.php';
 require_once __DIR__.'/BillingAccountView.php';
+require_once __DIR__.'/ApiKeyWebRuntime.php';
 
 final class BillingAccountRequest
 {
@@ -74,8 +75,13 @@ final class BillingAccountRequest
         $plan=$pdo->query("SELECT active,api_access_enabled,price_monthly_cents,currency FROM subscription_plans WHERE code='DATA'")->fetch(PDO::FETCH_ASSOC);
         $dataAvailable = $plan && (int)$plan['active']===1 && (int)$plan['api_access_enabled']===1
             && (int)$plan['price_monthly_cents'] > 0 && $plan['currency']==='EUR';
-        return BillingAccountView::build($s,$hasCustomer,self::configured(),(bool)$dataAvailable,
+        $view = BillingAccountView::build($s,$hasCustomer,self::configured(),(bool)$dataAvailable,
             (int)($plan['price_monthly_cents']??0),(string)($plan['currency']??'EUR'));
+        // Availability is separate from DATA entitlement. The endpoints
+        // independently enforce the runtime, active session and account rights.
+        $view['api_key_management_available'] = ApiKeyWebRuntime::allowed()
+            && ApiKeyWebRuntime::databaseMatches(getenv('APP_ENV'),$pdo->query('SELECT DATABASE()')->fetchColumn());
+        return $view;
     }
 
     public static function knownCustomer(PDO $pdo,int $accountId): bool
