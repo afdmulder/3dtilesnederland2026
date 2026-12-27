@@ -4,6 +4,23 @@
 **Status:** implementatie in uitvoering; stappen 63–69 technisch afgerond in LOCAL/Cloudflare TEST. Formele acceptatie van fase 4 open.
 **Uitgangspunt:** fase 3 geaccepteerd voor LOCAL, commit `fbd56fb`. Productieacceptatie is nog niet uitgevoerd.
 
+## Omgevingsscheiding — 27 december 2026
+
+De oude ontwikkelinfrastructuur heet nu LOCAL. Historische verwijzingen naar Cloudflare TEST hieronder beschrijven de situatie vóór deze wijziging.
+
+| Onderdeel | LOCAL (bestaand) | TEST (inrichting) |
+|---|---|---|
+| Worker | `3dtilesnederland-api-local` | `3dtilesnederland-api-test` (nog aan te maken) |
+| Domein | `api-local.3dtiles.nl` | `api-test.3dtiles.nl` (tijdelijk nog op LOCAL) |
+| KV | `3dtilesnederland-api-keys-local` | `3dtilesnederland-api-keys-test` (nieuw, leeg) |
+| R2 | `3dtilesnederland-test` | `3dtilesnederland-test` (gedeelde datasetopslag) |
+
+De LOCAL-namespace behoudt ID `fe8156715abd4e98adab85ab9eca8b20`. De TEST-namespace heeft een andere ID. Kopieer geen keys tussen namespaces. API_KEYS en TILESETS_BUCKET blijven dezelfde bindingnamen. De PHP-synchronisatie blijft voorlopig exclusief LOCAL. Gebruik `TILESETS_API_BASE_URL=https://api-local.3dtiles.nl` in .env; .env.test behoudt het TEST-domein. De bestaande Worker-code is ongewijzigd.
+
+Migreer eerst alle LOCAL-verwijzingen (inclusief opgeslagen viewerlagen), verifieer de bestaande key op LOCAL en maak pas daarna de nieuwe TEST Worker met de nieuwe KV-binding en de gedeelde private R2-bucket. Vergelijk de actieve LOCAL-code met worker.js voordat je de TEST Worker deployt. Verplaats het TEST-domein pas nadat de bindings en beveiligingsinstellingen zijn gecontroleerd. De live key-isolatie moet daarna afzonderlijk worden getest. PROD blijft ongemoeid.
+
+
+
 ## 1. Doel en scope
 
 Klanten kunnen zelfstandig API-keys beheren voor toegang tot commerciële 3D Tiles. MariaDB is de bron van waarheid; Cloudflare Workers KV bevat de effectieve toegangsrechten. De Worker levert bestanden uit private R2-opslag zonder databasequery per tile-request.

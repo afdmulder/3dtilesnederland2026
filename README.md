@@ -91,10 +91,12 @@ Het platform maakt onderscheid tussen LOCAL, TEST en PROD.
 |---|---|---|---|
 | Website | localhost | test.3dtilesnederland.nl | 3dtilesnederland.nl |
 | Database | `u310942610_3dtiles_local` | `u310942610_3dtiles_test` | `u310942610_3dtiles_prod` |
-| Tiles API | Test API | api-test.3dtiles.nl | api.3dtiles.nl |
+| Tiles API | api-local.3dtiles.nl | api-test.3dtiles.nl | api.3dtiles.nl |
+| Cloudflare Worker | 3dtilesnederland-api-local | 3dtilesnederland-api-test (gepland) | Nog niet ingericht |
+| KV-namespace | 3dtilesnederland-api-keys-local | 3dtilesnederland-api-keys-test | Nog niet ingericht |
 | R2-opslag | Test bucket | 3dtilesnederland-test | 3dtilesnederland-prod |
 
-LOCAL is de actieve ontwikkelomgeving. De Cloudflare TEST-infrastructuur is beschikbaar. De volledige TEST- en PROD-omgevingen moeten nog worden ingericht en gevalideerd.
+LOCAL is de actieve ontwikkelomgeving. Op 27 december 2026 is de bestaande Worker en KV-namespace hernoemd naar LOCAL. Het nieuwe LOCAL-domein is bereikbaar; het oude TEST-domein blijft tijdelijk op LOCAL totdat de nieuwe TEST Worker is ingericht en bestaande referenties zijn gemigreerd. De nieuwe TEST-namespace is leeg. TEST API-keybeheer en PROD zijn nog niet vrijgegeven.
 
 Omgevingen gebruiken afzonderlijke configuratiebestanden,
 databasegegevens, sessiecookies en server-side sessieopslag.

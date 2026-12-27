@@ -61,13 +61,13 @@ function datasetCard(d,k,removeAllowed){
     feedback.textContent=message;feedback.hidden=false;feedback.dataset.kind=error?'error':'info';
   }
   async function copyHere(text,secret=false){
-    try{await navigator.clipboard.writeText(text);report(secret?'Volledige TEST-URL gekopieerd.':'URL-sjabloon gekopieerd.');}
+    try{await navigator.clipboard.writeText(text);report(secret?'Volledige URL gekopieerd.':'URL-sjabloon gekopieerd.');}
     catch{report(secret?'Kopiëren niet gelukt. Gebruik het sjabloon en vervang de placeholder zelf.':'Kopiëren niet gelukt. Selecteer de tekst van het sjabloon.',true);}
   }
   urlActions.append(button('Kopieer URL-sjabloon',()=>copyHere(template),busy||!listKnown));
   const usable=listKnown&&context?.access&&k.status==='active'&&!expired(k);
   if(usable&&raw?.uuid===k.uuid){
-    urlActions.append(button('Kopieer volledige TEST-URL',()=>{
+    urlActions.append(button('Kopieer volledige URL',()=>{
       if(raw?.uuid!==k.uuid||selected!==k.uuid)return;
       try{copyHere(savedKeyUrl(raw.value,k.key_prefix,d.code,d.entrypoint),true);}
       catch{report('De sleutel of URL is ongeldig.',true);}
@@ -76,11 +76,11 @@ function datasetCard(d,k,removeAllowed){
   card.append(urlActions);
   if(usable&&raw?.uuid!==k.uuid){
     const details=el('details',undefined,'key-url-reentry');
-    details.append(el('summary','Volledige TEST-URL kopiëren'));
+    details.append(el('summary','Volledige URL kopiëren'));
     const field=el('input');field.type='password';field.className='key-reentry';field.autocomplete='off';field.spellcheck=false;field.maxLength=22;
     field.setAttribute('aria-label','Bewaarde API-key voor '+d.title);field.placeholder='Bewaarde API-key';field.disabled=busy;
     const hint=el('p','Plak je bewaarde sleutel. Deze wordt alleen in deze browser gebruikt.');
-    details.append(hint,field,button('Kopieer volledige TEST-URL',()=>{
+    details.append(hint,field,button('Kopieer volledige URL',()=>{
       const entered=field.value.trim();field.value='';
       if(selected!==k.uuid||busy)return;
       try{copyHere(savedKeyUrl(entered,k.key_prefix,d.code,d.entrypoint),true);}

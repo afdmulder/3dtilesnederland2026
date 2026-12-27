@@ -72,7 +72,7 @@ export const accountPage = `<section class="shell account-shell">
         <div id="key-create"></div>
         <div id="key-list" aria-label="API-keys"></div>
         <div id="key-detail" hidden></div>
-        <p class="auth-hint">Wijzigingen worden eerst opgeslagen en vervolgens naar Cloudflare TEST gesynchroniseerd. De status bevestigt geen onmiddellijke beschikbaarheid op alle edge-locaties.</p>
+        <p class="auth-hint">Wijzigingen worden eerst opgeslagen en vervolgens naar de KV-namespace van je omgeving gesynchroniseerd. De status bevestigt geen onmiddellijke beschikbaarheid op alle edge-locaties.</p>
       </div>
     </article>
   </div>

@@ -2,7 +2,22 @@
 
 **Status:** proof of concept afgerond op 14 december 2026. Worker v0.2.0; API-pad v1. Auteur/project: André Mulder / 3DTilesNederland.
 
-## Doel en architectuur
+## Omgevingsscheiding — 27 december 2026
+
+De oude ontwikkelinfrastructuur heet nu LOCAL. Historische verwijzingen naar Cloudflare TEST hieronder beschrijven de situatie vóór deze wijziging.
+
+| Onderdeel | LOCAL (bestaand) | TEST (inrichting) |
+|---|---|---|
+| Worker | `3dtilesnederland-api-local` | `3dtilesnederland-api-test` (nog aan te maken) |
+| Domein | `api-local.3dtiles.nl` | `api-test.3dtiles.nl` (tijdelijk nog op LOCAL) |
+| KV | `3dtilesnederland-api-keys-local` | `3dtilesnederland-api-keys-test` (nieuw, leeg) |
+| R2 | `3dtilesnederland-test` | `3dtilesnederland-test` (gedeelde datasetopslag) |
+
+De LOCAL-namespace behoudt ID `fe8156715abd4e98adab85ab9eca8b20`. De TEST-namespace heeft een andere ID. Kopieer geen keys tussen namespaces. API_KEYS en TILESETS_BUCKET blijven dezelfde bindingnamen. De PHP-synchronisatie blijft voorlopig exclusief LOCAL. Gebruik `TILESETS_API_BASE_URL=https://api-local.3dtiles.nl` in .env; .env.test behoudt het TEST-domein. De bestaande Worker-code is ongewijzigd.
+
+Migreer eerst alle LOCAL-verwijzingen (inclusief opgeslagen viewerlagen), verifieer de bestaande key op LOCAL en maak pas daarna de nieuwe TEST Worker met de nieuwe KV-binding en de gedeelde private R2-bucket. Vergelijk de actieve LOCAL-code met worker.js voordat je de TEST Worker deployt. Verplaats het TEST-domein pas nadat de bindings en beveiligingsinstellingen zijn gecontroleerd. De live key-isolatie moet daarna afzonderlijk worden getest. PROD blijft ongemoeid.
+
+## Doel en architectuur (historische fase 1)
 
 Commerciële levering van 3D Tiles vanuit private opslag, met individuele klantrechten. Geen wijzigingen aan de bestaande PHP/MariaDB-backend van 3DCityTour in deze fase.
 
@@ -16,7 +31,7 @@ flowchart LR
 
 De Worker controleert Origin, keyformaat, SHA-256-hash, actieve status, toegestane origins, vervaldatum en datasetrechten voordat R2 wordt benaderd. Relatieve tile-URI's behouden de API-key in het pad.
 
-## Cloudflare-configuratie
+## Cloudflare-configuratie (historisch, vóór hernoeming)
 
 | Onderdeel | Testconfiguratie |
 |---|---|
@@ -57,13 +72,13 @@ In Workers KV → namespace → KV Pairs: Key = bovenstaande SHA-256-hash (64 lo
 
 `expires_at` is null of een ISO 8601 UTC-tijdstip. Een ongeldige datum wordt geweigerd. `active` moet boolean true zijn. Origins worden exact vergeleken, inclusief schema en poort. Geen wildcard.
 
-## API-contract
+## API-contract (historische domeinnaam; LOCAL gebruikt nu api-local.3dtiles.nl)
 
 `https://api-test.3dtiles.nl/v1/<API_KEY>/<dataset>/<bestand>`
 
 GET, HEAD en OPTIONS ondersteund. 200 bij succes, 204 bij toegestane OPTIONS, 400 ongeldig pad, 401 ongeldige/inactieve key, 403 ontbrekende of verboden origin/dataset/verlopen key, 404 ontbrekend object, 405 verboden methode, 500 interne fout. Bij vroege autorisatiefouten ontbreken CORS-headers; browsers kunnen daarom een CORS-fout tonen in plaats van de HTTP-status. Range staat in de CORS-headers maar byte-range responses zijn nog niet geïmplementeerd.
 
-## Testprocedure
+## Testprocedure (historische POC; gebruik nu LOCAL-domein)
 
 Kopieer `.env.example` naar `.env`, vul beide keys in en voer `chmod 600 .env` uit. Gebruik geen VITE_-prefix. Voer `bash test-api.sh` uit. Het script doet uitsluitend leesrequests en toont statuscodes, geen keys. Beide registraties moeten actief en niet verlopen zijn. De test verwacht de hierboven beschreven rechten en datasetstructuur.
 

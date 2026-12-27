@@ -8,7 +8,9 @@ import worker from "./worker.js";
 // Test configuration
 //--------------------------------------------------
 
-const BASE_URL = "https://api-test.3dtiles.nl";
+const scope = process.env.WORKER_TEST_SCOPE ?? "local";
+assert.ok(["local", "test"].includes(scope), "Invalid Worker test scope");
+const BASE_URL = scope === "local" ? "https://api-local.3dtiles.nl" : "https://api-test.3dtiles.nl";
 
 const API_KEY = "abcdefghijklmnopqrstuv";
 

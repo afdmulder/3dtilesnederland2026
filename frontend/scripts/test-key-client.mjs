@@ -60,16 +60,28 @@ test('Server error propagated without fake successful state',async()=>{
   await assert.rejects(client.create(17,'Viewer','',null),{code:'API_KEY_QUOTA_EXCEEDED'});
 });
 test('Invalid metadata is rejected',()=>{assert.throws(()=>metadata({...k,status:'other'}));assert.throws(()=>metadata({...k,synced_version:2}));});
-test('URL points exclusively to documented TEST Worker route',()=>{
-  assert.equal(tilesetUrl(raw,'buildings_nl','tileset.json'),'https://api-test.3dtiles.nl/v1/'+raw+'/buildings_nl/tileset.json');
+test('URL points exclusively to documented LOCAL Worker route',()=>{
+  assert.equal(tilesetUrl(raw,'buildings_nl','tileset.json'),'https://api-local.3dtiles.nl/v1/'+raw+'/buildings_nl/tileset.json');
   for(const entry of ['../tileset.json','https://evil.example/x','tileset.json?x=1','%2e%2e/x'])assert.throws(()=>tilesetUrl(raw,'buildings_nl',entry));
   assert.throws(()=>tilesetUrl(raw,'../private','tileset.json'));
 });
 
 
+test('Worker URLs isolate LOCAL and hosted TEST and reject unknown hosts',()=>{
+  for(const host of ['localhost','127.0.0.1','[::1]']){
+    assert.equal(tilesetUrl(raw,'buildings_nl','tileset.json',host),'https://api-local.3dtiles.nl/v1/'+raw+'/buildings_nl/tileset.json');
+  }
+  const host='test.3dtilesnederland.nl';
+  assert.equal(tilesetTemplate('buildings_nl','tileset.json',host),'https://api-test.3dtiles.nl/v1/<API_KEY>/buildings_nl/tileset.json');
+  assert.equal(savedKeyUrl(raw,k.key_prefix,'buildings_nl','tileset.json',host),'https://api-test.3dtiles.nl/v1/'+raw+'/buildings_nl/tileset.json');
+  for(const bad of ['3dtilesnederland.nl','evil.example','test.3dtilesnederland.nl.evil.example','https://test.3dtilesnederland.nl','']){
+    assert.throws(()=>tilesetUrl(raw,'buildings_nl','tileset.json',bad));
+    assert.throws(()=>tilesetTemplate('buildings_nl','tileset.json',bad));
+  }
+});
 test('URL template uses placeholder, not a stored credential',()=>{
   const template=tilesetTemplate('buildings_nl','tileset.json');
-  assert.equal(template,'https://api-test.3dtiles.nl/v1/<API_KEY>/buildings_nl/tileset.json');
+  assert.equal(template,'https://api-local.3dtiles.nl/v1/<API_KEY>/buildings_nl/tileset.json');
   assert.ok(!template.includes(raw));
   for(const entry of ['../tileset.json','https://evil.example/x','tileset.json?x=1'])assert.throws(()=>tilesetTemplate('buildings_nl',entry));
   assert.throws(()=>tilesetTemplate('bad/code','tileset.json'));

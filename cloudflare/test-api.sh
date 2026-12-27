@@ -12,10 +12,10 @@ if [[ -f ../.env ]]; then
     source ../.env
 fi
 
-BASE_URL=${TILESETS_API_BASE_URL:-https://api-test.3dtiles.nl}
+BASE_URL=${TILESETS_API_BASE_URL:-https://api-local.3dtiles.nl}
 
-[[ "$BASE_URL" == https://api-test.3dtiles.nl ]] || {
-    echo 'Only the test endpoint is supported.'
+[[ "$BASE_URL" == https://api-local.3dtiles.nl ]] || {
+    echo 'Only the LOCAL endpoint is supported.'
     exit 1
 }
 
@@ -71,11 +71,10 @@ check() {
         *) args+=(-X "$method") ;;
     esac
 
-    if actual=$(curl -s --max-time 30 \
+    if actual=$(printf 'url = "%s/%s"\n' "$BASE_URL" "$route" | curl --config - -s --max-time 30 \
         -o /dev/null \
         -w '%{http_code}' \
-        ${args[@]+"${args[@]}"} \
-        "$BASE_URL/$route"); then
+        ${args[@]+"${args[@]}"}); then
 
         if [[ "$actual" == "$expected" ]]; then
             printf 'PASS %s (%s)\n' "$label" "$actual"

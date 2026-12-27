@@ -20,20 +20,25 @@ function datasetPath(code,entrypoint){
     typeof entrypoint!=='string'||!entrypoint.split('/').every(p=>/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(p)))invalid();
   return code+'/'+entrypoint;
 }
-const workerBase='https://api-test.3dtiles.nl/v1/';
-// Only generates a TEST route; the placeholder is not a credential.
-export function tilesetTemplate(code,entrypoint){
-  return workerBase+'<API_KEY>/'+datasetPath(code,entrypoint);
+// Never derive a Worker origin from user input or an arbitrary website origin.
+function workerBase(host=globalThis.location?.hostname ?? 'localhost'){
+  if(['localhost','127.0.0.1','[::1]'].includes(host))return 'https://api-local.3dtiles.nl/v1/';
+  if(host==='test.3dtilesnederland.nl')return 'https://api-test.3dtiles.nl/v1/';
+  return invalid();
 }
-export function tilesetUrl(raw,code,entrypoint){
+// Placeholder is not a credential. PROD and unknown hosts fail closed.
+export function tilesetTemplate(code,entrypoint,host){
+  return workerBase(host)+'<API_KEY>/'+datasetPath(code,entrypoint);
+}
+export function tilesetUrl(raw,code,entrypoint,host){
   if(typeof raw!=='string'||!keyPattern.test(raw))invalid();
-  return workerBase+raw+'/'+datasetPath(code,entrypoint);
+  return workerBase(host)+raw+'/'+datasetPath(code,entrypoint);
 }
-export function savedKeyUrl(raw,prefix,code,entrypoint){
+export function savedKeyUrl(raw,prefix,code,entrypoint,host){
   // Prefix and format check catches most paste mistakes, not proof of identity.
   if(typeof prefix!=='string'||! /^[A-Za-z0-9_-]{8}$/.test(prefix)||
      typeof raw!=='string'||!raw.startsWith(prefix))throw new AccountError('KEY_PREFIX_MISMATCH');
-  return tilesetUrl(raw,code,entrypoint);
+  return tilesetUrl(raw,code,entrypoint,host);
 }
 export function datasetRows(catalog,access){
   const publicInfo=new Map(catalog.map(d=>[d.code,d]));

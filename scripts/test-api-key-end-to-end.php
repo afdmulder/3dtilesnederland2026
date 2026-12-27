@@ -43,7 +43,7 @@ function awaitCheck(callable $fn, string $label): void {
     } while (true);
 }
 function httpCheck(string $key,string $dataset,string $origin,int $status,?string $body = null): bool {
-    $ch = curl_init('https://api-test.3dtiles.nl/v1/'.$key.'/'.$dataset.'/tileset.json');
+    $ch = curl_init('https://api-local.3dtiles.nl/v1/'.$key.'/'.$dataset.'/tileset.json');
     curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_CONNECTTIMEOUT=>10,CURLOPT_TIMEOUT=>20,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_HTTPHEADER=>['Origin: '.$origin]]);
     try {
         $result = curl_exec($ch);
