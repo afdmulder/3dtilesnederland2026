@@ -3,13 +3,15 @@ declare(strict_types=1);
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 try {
-    if (PHP_SAPI !== 'cli-server') {
-        throw new RuntimeException('Local development endpoint only',403);
+    if (PHP_SAPI !== 'cli-server' && !(defined('TILES_TEST_BILLING_CALLBACK_ENTRYPOINT')
+        && TILES_TEST_BILLING_CALLBACK_ENTRYPOINT === true)) {
+        throw new RuntimeException('Protected callback endpoint only',403);
     }
     require_once __DIR__.'/../../config/bootstrap.php';
     require_once __DIR__.'/../../lib/BillingNotificationInbox.php';
-    if (getenv('APP_ENV')!=='local' || getenv('BILLING_ENABLED')!=='true'
-        || getenv('BILLING_CALLBACK_ENABLED')!=='true') {
+    $local = PHP_SAPI === 'cli-server' && getenv('APP_ENV') === 'local'
+        && getenv('BILLING_ENABLED') === 'true' && getenv('BILLING_CALLBACK_ENABLED') === 'true';
+    if (!$local && !TestAccountRuntime::testCallbackAllowedFromEnv()) {
         throw new RuntimeException('Callback disabled',503);
     }
     if (($_SERVER['REQUEST_METHOD']??'')!=='POST') {

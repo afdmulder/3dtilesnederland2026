@@ -6,7 +6,7 @@ require_once __DIR__.'/AuditLog.php';
 require_once __DIR__.'/TestAccountRuntime.php';
 
 /**
- * LOCAL CLI/HTTP or protected TEST HTTP. Call only with an authorized account UUID
+ * LOCAL CLI/HTTP or protected TEST HTTP/worker. Call only with an authorized account UUID
  * and a trusted server-side billing fetcher, never a request-supplied snapshot.
  */
 final class BillingSubscriptionReconciler
@@ -22,7 +22,9 @@ final class BillingSubscriptionReconciler
                 defined('TILES_TEST_ENTRYPOINT') && TILES_TEST_ENTRYPOINT === true,
                 getenv('TEST_ACCOUNT_ENABLED'), (string)($_SERVER['HTTP_HOST'] ?? ''),
                 getenv('BILLING_ENABLED'), getenv('BILLING_API_URL'), getenv('BILLING_CLIENT_ID'),
-                getenv('BILLING_CLIENT_SECRET'), getenv('BILLING_CALLBACK_ENABLED'))
+                getenv('BILLING_CLIENT_SECRET'), getenv('BILLING_CALLBACK_ENABLED'),
+                defined('TILES_TEST_BILLING_WORKER') && TILES_TEST_BILLING_WORKER === true,
+                getenv('BILLING_CALLBACK_SECRET'))
             || $pdo->query('SELECT DATABASE()')->fetchColumn() !== TestAccountRuntime::billingDatabase($env)) {
             throw new LogicException('Protected billing reconciliation required');
         }

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/TestAccountRuntime.php';
 
 /** Authenticated wake-up notices, not authoritative subscription snapshots. */
 final class BillingNotificationInbox
@@ -49,16 +50,18 @@ final class BillingNotificationInbox
 
     /**
      * Atomic autocommit insert. Accept true duplicates, not conflicting reuse of
-     * an event ID. This is intentionally LOCAL until server acceptance.
+     * an event ID. Only an authorized LOCAL or TEST runtime may persist notices.
      */
     public static function accept(
         PDO $pdo, string $raw, string $timestamp, string $signature, string $secret, int $now
     ): bool {
         $event = self::verify($raw,$timestamp,$signature,$secret,$now);
-        if (!in_array(PHP_SAPI,['cli','cli-server'],true) || getenv('APP_ENV')!=='local'
-            || $pdo->query('SELECT DATABASE()')->fetchColumn()!=='u310942610_3dtiles_local'
+        $env = getenv('APP_ENV');
+        $local = $env === 'local' && in_array(PHP_SAPI,['cli','cli-server'],true);
+        if ((!$local && !TestAccountRuntime::testCallbackAllowedFromEnv())
+            || $pdo->query('SELECT DATABASE()')->fetchColumn() !== TestAccountRuntime::billingDatabase($env)
             || $pdo->inTransaction()) {
-            throw new LogicException('Independent LOCAL database connection required');
+            throw new LogicException('Independent protected database connection required');
         }
 
         try {

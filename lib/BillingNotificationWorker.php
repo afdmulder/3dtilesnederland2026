@@ -3,10 +3,9 @@ declare(strict_types=1);
 
 require_once __DIR__.'/BillingSubscriptionReconciler.php';
 
-/** Single LOCAL worker; durable inbox, bounded retries, no direct KV writes. */
+/** Environment-scoped worker; durable inbox, bounded retries, no direct KV writes. */
 final class BillingNotificationWorker
 {
-    private const LOCK = '3dtilesnederland:local:billing-notifications';
     private const MAX_ATTEMPTS = 12;
 
     public static function run(PDO $pdo, callable $fetch, int $limit = 100): array
@@ -25,17 +24,20 @@ final class BillingNotificationWorker
 
     private static function process(PDO $pdo, callable $fetch, int $limit, ?string $uuid): array
     {
-        if (PHP_SAPI!=='cli' || getenv('APP_ENV')!=='local'
-            || $pdo->query('SELECT DATABASE()')->fetchColumn()!=='u310942610_3dtiles_local'
+        $env = getenv('APP_ENV');
+        $local = PHP_SAPI === 'cli' && $env === 'local';
+        if ((!$local && !TestAccountRuntime::testWorkerAllowed())
+            || $pdo->query('SELECT DATABASE()')->fetchColumn() !== TestAccountRuntime::billingDatabase($env)
             || $pdo->inTransaction()) {
-            throw new LogicException('Independent LOCAL CLI worker required');
+            throw new LogicException('Independent protected CLI worker required');
         }
+        $lockName = '3dtilesnederland:'.$env.':billing-notifications';
         if ($limit<1 || $limit>100) throw new InvalidArgumentException('Invalid batch size');
-        if ((int)self::query($pdo,'SELECT IS_USED_LOCK(?) = CONNECTION_ID()',[self::LOCK])->fetchColumn()===1) {
+        if ((int)self::query($pdo,'SELECT IS_USED_LOCK(?) = CONNECTION_ID()',[$lockName])->fetchColumn()===1) {
             throw new LogicException('Recursive billing worker');
         }
         $summary=['busy'=>false,'processed'=>0,'retry'=>0,'failed'=>0];
-        $lock=self::query($pdo,'SELECT GET_LOCK(?,0)',[self::LOCK])->fetchColumn();
+        $lock=self::query($pdo,'SELECT GET_LOCK(?,0)',[$lockName])->fetchColumn();
         if ($lock === null || $lock === false) throw new RuntimeException('Unable to acquire billing worker lock');
         if ((int)$lock!==1) {
             $summary['busy']=true;
@@ -98,7 +100,7 @@ final class BillingNotificationWorker
             }
             return $summary;
         } finally {
-            self::query($pdo,'SELECT RELEASE_LOCK(?)',[self::LOCK])->closeCursor();
+            self::query($pdo,'SELECT RELEASE_LOCK(?)',[$lockName])->closeCursor();
         }
     }
 

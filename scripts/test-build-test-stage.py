@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import re
 
 spec = importlib.util.spec_from_file_location('builder', Path(__file__).with_name('build-test-stage.py'))
 builder = importlib.util.module_from_spec(spec)
@@ -54,6 +55,59 @@ class StageSecurityTests(unittest.TestCase):
         for group, endpoint in [('billing','notification'), ('billing','callback'), ('keys','list'), ('account','account'), ('billing','../account')]:
             with self.assertRaises(ValueError):
                 builder.wrapper(endpoint, self.ips, group)
+
+    def test_exact_callback_exception(self):
+        conf = builder.htaccess(self.ips)
+        self.assertIn('<Files "notification.php">\n    Require all granted\n</Files>', conf)
+        self.assertEqual(conf.count('Require all granted'), 1)
+        self.assertIn(r'RewriteCond %{REQUEST_URI} !^/api/billing/notification\.php$ [OR]', conf)
+        self.assertIn('RewriteCond %{REQUEST_METHOD} !^POST$ [OR]', conf)
+        self.assertIn('RewriteCond %{QUERY_STRING} !^$\nRewriteRule ^ - [F,L]', conf)
+        # Interpret the generated RewriteCond groups to check the IP/host matrix.
+        def denied(host, ip, path, method, query=''):
+            vals = dict(HTTP_HOST=host, REMOTE_ADDR=ip, REQUEST_URI=path,
+                        REQUEST_METHOD=method, QUERY_STRING=query)
+            groups, group = [], []
+            for line in conf.splitlines():
+                if line.startswith('RewriteCond '):
+                    m = re.fullmatch(r'RewriteCond %{(\w+)} (!?)(\S+)(?: \[([^]]+)\])?', line)
+                    key, neg, pattern, flag = m.groups()
+                    result = re.search(pattern, vals[key], re.I if flag == 'NC' else 0) is not None
+                    group.append(not result if neg else result)
+                    if flag != 'OR':
+                        groups.append(any(group))
+                        group = []
+                elif line == 'RewriteRule ^ - [F,L]':
+                    if all(groups):
+                        return True
+                    groups = []
+            return False
+        host = builder.HOST
+        path = builder.CALLBACK_PATH
+        for ip in (*self.ips, '8.8.8.8'):
+            self.assertFalse(denied(host, ip, path, 'POST'))
+            self.assertTrue(denied('3dtilesnederland.nl',ip,path,'POST'))
+        for method in ('GET','HEAD','PUT','OPTIONS','DELETE'):
+            self.assertTrue(denied(host,'8.8.8.8',path,method))
+        for bad in ('/', '/api/billing/account.php', '/assets/site.css',
+                    '/api/account/login.php', '/other/notification.php',
+                    path+'/', path+'/extra', path.upper()):
+            self.assertTrue(denied(host,'8.8.8.8',bad,'POST'))
+        self.assertTrue(denied(host,'8.8.8.8',path,'POST','extra=1'))
+        self.assertFalse(denied(host,self.ips[0],'/','GET'))
+
+    def test_dedicated_callback_wrapper(self):
+        php = builder.callback_wrapper()
+        self.assertIn("define('TILES_TEST_BILLING_CALLBACK_ENTRYPOINT', true)", php)
+        self.assertNotIn("define('TILES_TEST_ENTRYPOINT', true)", php)
+        self.assertIn("($_SERVER['REQUEST_URI'] ?? '') !== '/api/billing/notification.php'", php)
+        self.assertIn("($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'", php)
+        self.assertIn("$_SERVER['HTTP_HOST']", php)
+        self.assertIn("putenv('DEPLOYMENT_ENV=test')", php)
+        self.assertIn('/app/api/billing/notification.php', php)
+        self.assertNotIn('HTTP_X_', php)
+        self.assertLess(php.index('http_response_code(403)'), php.index('require '))
+        self.assertEqual(builder.CALLBACK_ENDPOINT, 'notification')
 
 if __name__ == '__main__':
     unittest.main()

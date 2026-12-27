@@ -47,16 +47,63 @@ final class TestAccountRuntime
             && rtrim($url ?: '', '/') === 'https://billing-test.urbanpixels.nl/api/v1'
             && $id === self::billingClientId($env)
             && is_string($secret) && preg_match('/^[\x21-\x7e]+$/D', $secret) === 1
-            && ($env !== 'test' || $callback === 'false');
+            && ($env !== 'test' || in_array($callback, ['false','true'], true));
     }
 
     public static function billingReconciliationAllowed(string|false $env, string $sapi, bool $entry,
         string|false $accountEnabled, string $host, string|false $billingEnabled,
-        string|false $url, string|false $id, string|false $secret, string|false $callback): bool
+        string|false $url, string|false $id, string|false $secret, string|false $callback,
+        bool $worker = false, string|false $callbackSecret = false): bool
     {
         if ($env === 'local') return in_array($sapi, ['cli','cli-server'], true);
+        if ($sapi === 'cli') {
+            return $worker && self::testCallbackConfigured($env,$accountEnabled,$billingEnabled,
+                $url,$id,$secret,$callback,$callbackSecret);
+        }
         return $env === 'test' && self::allows($env,$sapi,$entry,$accountEnabled,$host)
             && self::billingConfigured($env,$billingEnabled,$url,$id,$secret,$callback);
+    }
+
+    /** Shared, fail-closed config for the TEST receiver and private CLI worker. */
+    public static function testCallbackConfigured(string|false $env, string|false $accountEnabled,
+        string|false $billingEnabled, string|false $url, string|false $id,
+        string|false $secret, string|false $callback, string|false $callbackSecret): bool
+    {
+        return $env === 'test' && $accountEnabled === 'true' && $callback === 'true'
+            && self::billingConfigured($env,$billingEnabled,$url,$id,$secret,$callback)
+            && is_string($callbackSecret) && preg_match('/^[a-f0-9]{64}$/D', $callbackSecret) === 1;
+    }
+
+    public static function testCallbackAllowed(string|false $env, string $sapi, bool $entry,
+        string|false $accountEnabled, string $host, string|false $billingEnabled,
+        string|false $url, string|false $id, string|false $secret, string|false $callback,
+        string|false $callbackSecret): bool
+    {
+        return self::allows($env,$sapi,$entry,$accountEnabled,$host)
+            && self::testCallbackConfigured($env,$accountEnabled,$billingEnabled,$url,$id,$secret,$callback,$callbackSecret);
+    }
+
+    public static function testCallbackConfiguredFromEnv(): bool
+    {
+        return self::testCallbackConfigured(getenv('APP_ENV'),getenv('TEST_ACCOUNT_ENABLED'),
+            getenv('BILLING_ENABLED'),getenv('BILLING_API_URL'),getenv('BILLING_CLIENT_ID'),
+            getenv('BILLING_CLIENT_SECRET'),getenv('BILLING_CALLBACK_ENABLED'),getenv('BILLING_CALLBACK_SECRET'));
+    }
+
+    public static function testCallbackAllowedFromEnv(): bool
+    {
+        return self::testCallbackAllowed(getenv('APP_ENV'),PHP_SAPI,
+            defined('TILES_TEST_BILLING_CALLBACK_ENTRYPOINT') && TILES_TEST_BILLING_CALLBACK_ENTRYPOINT === true,
+            getenv('TEST_ACCOUNT_ENABLED'),(string)($_SERVER['HTTP_HOST'] ?? ''),
+            getenv('BILLING_ENABLED'),getenv('BILLING_API_URL'),getenv('BILLING_CLIENT_ID'),
+            getenv('BILLING_CLIENT_SECRET'),getenv('BILLING_CALLBACK_ENABLED'),getenv('BILLING_CALLBACK_SECRET'));
+    }
+
+    public static function testWorkerAllowed(): bool
+    {
+        return PHP_SAPI === 'cli'
+            && defined('TILES_TEST_BILLING_WORKER') && TILES_TEST_BILLING_WORKER === true
+            && self::testCallbackConfiguredFromEnv();
     }
 
     public static function googleConfig(string|false $env, string $sapi, bool $entry,

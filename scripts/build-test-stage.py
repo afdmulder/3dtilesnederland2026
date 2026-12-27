@@ -15,6 +15,8 @@ ENDPOINTS = ('csrf', 'register', 'verify-email', 'resend-verification',
              'login', 'logout', 'me', 'forgot-password', 'reset-password',
              'google-login', 'google-callback')
 BILLING_ENDPOINTS = ('account',)
+CALLBACK_ENDPOINT = 'notification'
+CALLBACK_PATH = '/api/billing/notification.php'
 STATIC_SUFFIXES = {'.html', '.css', '.js', '.mjs', '.webp', '.png', '.jpg', '.jpeg', '.json'}
 HTACCESS_TEMPLATE = r'''# 3DTilesNederland TEST only; do not install on the main domain.
 <FilesMatch "\.(php4|php5|php3|php2|php|phtml)$">
@@ -68,7 +70,19 @@ def htaccess(allowed_ips):
             patterns.append(re.escape(parsed.exploded))
         pattern = '^(' + '|'.join(patterns) + ')$'
         rules.append('RewriteCond %{REMOTE_ADDR} !' + pattern + ' [NC]')
-    rules.extend(['RewriteRule ^ - [F,L]', 'Require ip ' + ' '.join(ips)])
+    # The only non-IP route is exactly the signed callback POST. The Files
+    # authorization override complements the rewrite guard; the dedicated
+    # PHP wrapper independently enforces the full path, method and host.
+    rules.extend([
+        r'RewriteCond %{REQUEST_URI} !^/api/billing/notification\.php$ [OR]',
+        'RewriteCond %{REQUEST_METHOD} !^POST$ [OR]',
+        'RewriteCond %{QUERY_STRING} !^$',
+        'RewriteRule ^ - [F,L]',
+        'Require ip ' + ' '.join(ips),
+        '<Files "notification.php">',
+        '    Require all granted',
+        '</Files>',
+    ])
     return HTACCESS_TEMPLATE.replace('__IP_ACCESS__', '\n'.join(rules))
 
 
@@ -94,6 +108,25 @@ if (strtolower((string)($_SERVER['HTTP_HOST'] ?? '')) !== '{HOST}'
 if (!putenv('DEPLOYMENT_ENV=test')) {{ http_response_code(503); exit; }}
 define('TILES_TEST_ENTRYPOINT', true);
 require '{PRIVATE}/app/api/{group}/{endpoint}.php';
+'''
+
+
+def callback_wrapper():
+    return f'''<?php
+declare(strict_types=1);
+ini_set('display_errors', '0');
+ini_set('zend.exception_ignore_args', '1');
+header('Cache-Control: no-store');
+if (strtolower((string)($_SERVER['HTTP_HOST'] ?? '')) !== '{HOST}'
+    || !in_array(PHP_SAPI, ['litespeed','fpm-fcgi','cgi-fcgi','apache2handler'], true)
+    || ($_SERVER['REQUEST_URI'] ?? '') !== '{CALLBACK_PATH}'
+    || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {{
+    http_response_code(403);
+    exit;
+}}
+if (!putenv('DEPLOYMENT_ENV=test')) {{ http_response_code(503); exit; }}
+define('TILES_TEST_BILLING_CALLBACK_ENTRYPOINT', true);
+require '{PRIVATE}/app/api/billing/{CALLBACK_ENDPOINT}.php';
 '''
 
 
@@ -123,7 +156,7 @@ def private_files(root):
     # Only the application source. No .env, vendor, tests or deployment credentials.
     names = checked_files(root, {'api': {'.php'}, 'config': {'.php'}, 'lib': {'.php'},
                                  'database/migrations': {'.sql'}, 'database/seeds': {'.sql'}})
-    for name in ('composer.json', 'composer.lock', 'scripts/migrate.php', 'scripts/seed.php', 'scripts/lib/sql-parser.php', 'scripts/check-test-billing-connection.php'):
+    for name in ('composer.json', 'composer.lock', 'scripts/migrate.php', 'scripts/seed.php', 'scripts/lib/sql-parser.php', 'scripts/check-test-billing-connection.php', 'scripts/process-test-billing-notifications.php'):
         path = root / name
         if not path.is_file() or path.is_symlink():
             raise ValueError(f'Missing or unsafe file: {name}')
@@ -164,12 +197,14 @@ def stage(root, output, allowed_ips):
         (pub / 'api/billing').mkdir(parents=True, exist_ok=True)
         for endpoint in BILLING_ENDPOINTS:
             (pub / 'api/billing' / (endpoint + '.php')).write_text(wrapper(endpoint, allowed_ips, 'billing'))
+        (pub / 'api/billing' / (CALLBACK_ENDPOINT + '.php')).write_text(callback_wrapper())
         (parent / 'manifest.json').write_text(json.dumps({
-            'stage': 'test-accounts-2-billing', 'host': HOST, 'private_target': PRIVATE + '/app',
-            'access_policy': 'explicit-ip-allowlist', 'allowed_ip_count': len(allowed_ips),
+            'stage': 'test-accounts-3-billing-callback', 'host': HOST, 'private_target': PRIVATE + '/app',
+            'access_policy': 'explicit-ip-allowlist-with-signed-callback',
+            'callback_policy': 'exact-POST-HMAC', 'allowed_ip_count': len(allowed_ips),
             'public_target': '/home/u310942610/domains/3dtilesnederland.nl/public_html/test',
             'git_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(),
-            'private_files': len(private), 'static_files': len(static), 'account_routes': list(ENDPOINTS), 'billing_routes': list(BILLING_ENDPOINTS)
+            'private_files': len(private), 'static_files': len(static), 'account_routes': list(ENDPOINTS), 'billing_routes': list(BILLING_ENDPOINTS) + [CALLBACK_ENDPOINT]
         }, indent=2)+'\n')
         if output.exists() or output.is_symlink():
             raise ValueError('Destination already exists')
@@ -192,7 +227,7 @@ def main():
     if root == output or root in output.parents or output.exists() or not output.parent.is_dir():
         parser.error('Choose a new output directory outside the repo with an existing parent.')
     names = private_files(root)
-    print(f'Private allowlist: {len(names)} files; public account routes: {len(ENDPOINTS)}; billing routes: {len(BILLING_ENDPOINTS)}.')
+    print(f'Private allowlist: {len(names)} files; public account routes: {len(ENDPOINTS)}; billing routes: {len(BILLING_ENDPOINTS) + 1}.')
     print(f'Output: {output}. No .env, vendor or credentials included.')
     if args.dry_run:
         print('DRY RUN OK — no build, no files created, no upload.')
