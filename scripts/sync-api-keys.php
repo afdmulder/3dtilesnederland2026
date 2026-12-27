@@ -9,7 +9,7 @@ declare(strict_types=1);
  ************************************************************************/
 
 //--------------------------------------------------
-// Restrict execution to explicit LOCAL CLI
+// Restrict execution to explicit LOCAL CLI or the private TEST entrypoint
 //--------------------------------------------------
 
 if (PHP_SAPI !== 'cli') {
@@ -17,10 +17,13 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-if (getenv('MIGRATION_ENV') !== 'local') {
-    fwrite(STDERR, "Explicit LOCAL environment required.\n");
+$isTestWorker = defined('TILES_TEST_KEY_SYNC_WORKER') && TILES_TEST_KEY_SYNC_WORKER === true;
+$requiredEnv = $isTestWorker ? 'test' : 'local';
+if (getenv('MIGRATION_ENV') !== $requiredEnv) {
+    fwrite(STDERR, $isTestWorker ? "Explicit TEST environment required.\n" : "Explicit LOCAL environment required.\n");
     exit(1);
 }
+$checkOnly = $isTestWorker && ($argv[1] ?? '') === '--check';
 
 ini_set('display_errors', '0');
 ini_set('log_errors', '0');
@@ -45,7 +48,7 @@ $stage = 'initialization';
 try {
 
     //--------------------------------------------------
-    // Initialize database and Cloudflare TEST service
+    // Initialize database and environment-specific Cloudflare service
     //--------------------------------------------------
 
     require_once __DIR__ . '/../config/database.php';
@@ -54,71 +57,87 @@ try {
     $pdo = database_pdo();
 
     if (
-        getenv('APP_ENV') !== 'local' ||
+        getenv('APP_ENV') !== $requiredEnv ||
         $pdo->query('SELECT DATABASE()')->fetchColumn() !==
-            'u310942610_3dtiles_local'
+            ApiKeyRuntime::database($requiredEnv) ||
+        !ApiKeyRuntime::syncAllowed()
     ) {
-        throw new LogicException('LOCAL database required.');
+        throw new LogicException('Synchronization scope unavailable.');
     }
 
     $kvService = new CloudflareKvService();
     $workerId = 'sync-' . bin2hex(random_bytes(16));
 
-    //--------------------------------------------------
-    // Acquire exclusive synchronization lock
-    //--------------------------------------------------
-
-    $stage = 'lock acquisition';
-    $locked = ApiKeySyncService::acquireSyncLock($pdo);
-
-    if (!$locked) {
-        $reason = 'lock_busy';
+    if ($isTestWorker && $checkOnly) {
+        // Only a read of a random nonexistent hash, no queue or KV changes.
+        $stage = 'TEST KV read-only probe';
+        if ($kvService->get(hash('sha256', random_bytes(32))) !== null) {
+            throw new RuntimeException('Unexpected probe record.');
+        }
+        $stage = 'TEST lock probe';
+        $locked = ApiKeySyncService::acquireSyncLock($pdo);
+        if (!$locked) {
+            throw new RuntimeException('TEST lock busy.');
+        }
+        $reason = 'check_ok';
     } else {
 
         //--------------------------------------------------
-        // Recover interrupted jobs
+        // Acquire exclusive synchronization lock
         //--------------------------------------------------
 
-        $stage = 'recovery';
-        $recovered = ApiKeySyncService::recoverInterruptedJobs($pdo);
+        $stage = 'lock acquisition';
+        $locked = ApiKeySyncService::acquireSyncLock($pdo);
 
-        //--------------------------------------------------
-        // Process available jobs within run limits
-        //--------------------------------------------------
+        if (!$locked) {
+            $reason = 'lock_busy';
+        } else {
 
-        $reason = 'time_limit';
+            //--------------------------------------------------
+            // Recover interrupted jobs
+            //--------------------------------------------------
 
-        while ($processed < $maxJobs &&
-               hrtime(true) - $started < $maxDuration) {
+            $stage = 'recovery';
+            $recovered = ApiKeySyncService::recoverInterruptedJobs($pdo);
 
-            $stage = 'claim';
-            $job = ApiKeySyncService::claimNextJob($pdo, $workerId);
+            //--------------------------------------------------
+            // Process available jobs within run limits
+            //--------------------------------------------------
 
-            if ($job === null) {
-                $reason = 'queue_empty';
-                break;
+            $reason = 'time_limit';
+
+            while ($processed < $maxJobs &&
+                   hrtime(true) - $started < $maxDuration) {
+
+                $stage = 'claim';
+                $job = ApiKeySyncService::claimNextJob($pdo, $workerId);
+
+                if ($job === null) {
+                    $reason = 'queue_empty';
+                    break;
+                }
+
+                $stage = 'execution';
+                $result = ApiKeySyncService::executeClaimedJob(
+                    $pdo,
+                    $kvService,
+                    $job['id'],
+                    $workerId
+                );
+
+                $status = $result['status'];
+
+                if (!array_key_exists($status, $counts)) {
+                    throw new LogicException('Unexpected execution status.');
+                }
+
+                ++$counts[$status];
+                ++$processed;
             }
 
-            $stage = 'execution';
-            $result = ApiKeySyncService::executeClaimedJob(
-                $pdo,
-                $kvService,
-                $job['id'],
-                $workerId
-            );
-
-            $status = $result['status'];
-
-            if (!array_key_exists($status, $counts)) {
-                throw new LogicException('Unexpected execution status.');
+            if ($processed >= $maxJobs) {
+                $reason = 'job_limit';
             }
-
-            ++$counts[$status];
-            ++$processed;
-        }
-
-        if ($processed >= $maxJobs) {
-            $reason = 'job_limit';
         }
     }
 
@@ -153,6 +172,13 @@ try {
 // Report run summary
 //--------------------------------------------------
 
+if ($isTestWorker && $reason === 'check_ok' && $exitCode === 0) {
+    echo "PASS | TEST database, TEST KV namespace, read-only KV probe, exclusive lock released\n";
+}
+if ($isTestWorker && $counts['unsuccessful'] > 0) $exitCode = 1;
+if ($isTestWorker) {
+    echo 'TEST API-key sync ';
+}
 printf(
     "[%s] reason=%s recovered=%d processed=%d synchronized=%d superseded=%d unsuccessful=%d duration_ms=%d\n",
     gmdate('Y-m-d\TH:i:s\Z'),

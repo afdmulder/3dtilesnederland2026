@@ -56,6 +56,17 @@ class StageSecurityTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 builder.wrapper(endpoint, self.ips, group)
 
+    def test_private_key_sync_only(self):
+        names = {str(p) for p in builder.private_files(Path(__file__).resolve().parents[1])}
+        for name in ('lib/ApiKeyRuntime.php', 'scripts/sync-api-keys.php',
+                     'scripts/sync-test-api-keys.php'):
+            self.assertIn(name, names)
+        self.assertNotIn('.env.test', names)
+        self.assertNotIn('scripts/test-api-key-runtime.php', names)
+        for endpoint in ('list', 'create', 'datasets/list', '../scripts/sync-test-api-keys'):
+            with self.assertRaises(ValueError):
+                builder.wrapper(endpoint, self.ips, 'keys')
+
     def test_exact_callback_exception(self):
         conf = builder.htaccess(self.ips)
         self.assertIn('<Files "notification.php">\n    Require all granted\n</Files>', conf)

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/ApiKeyRuntime.php';
+
 
 /************************************************************************
  *
@@ -26,12 +28,6 @@ final class CloudflareKvService
     private const API_BASE_URL =
         'https://api.cloudflare.com/client/v4';
 
-    private const TEST_ACCOUNT_ID =
-        '998a2a5d38a6403d2b7c5f12b023b5c9';
-
-    private const TEST_NAMESPACE_ID =
-        'fe8156715abd4e98adab85ab9eca8b20';
-
     private const CONNECT_TIMEOUT = 10;
 
     private const REQUEST_TIMEOUT = 30;
@@ -39,6 +35,8 @@ final class CloudflareKvService
     private string $baseUrl;
 
     private string $apiToken;
+
+    private string $environment;
 
 
     /************************************************************************
@@ -50,13 +48,13 @@ final class CloudflareKvService
     public function __construct()
     {
         //--------------------------------------------------
-        // Restrict service to LOCAL environment
+        // Restrict service to LOCAL or the explicitly enabled TEST CLI worker
         //--------------------------------------------------
 
-        if (getenv('APP_ENV') !== 'local') {
-
+        $environment = getenv('APP_ENV');
+        if ($environment !== 'local' && !ApiKeyRuntime::testSyncAllowedFromEnv()) {
             throw new RuntimeException(
-                'Cloudflare KV service is restricted to LOCAL.'
+                'Cloudflare KV service requires an authorized environment.'
             );
         }
 
@@ -74,17 +72,17 @@ final class CloudflareKvService
         // Validate account and namespace
         //--------------------------------------------------
 
-        if ($accountId !== self::TEST_ACCOUNT_ID) {
+        if ($accountId !== ApiKeyRuntime::ACCOUNT_ID) {
 
             throw new RuntimeException(
                 'Cloudflare account identity mismatch.'
             );
         }
 
-        if ($namespaceId !== self::TEST_NAMESPACE_ID) {
+        if ($namespaceId !== ApiKeyRuntime::namespaceId($environment)) {
 
             throw new RuntimeException(
-                'Cloudflare TEST namespace identity mismatch.'
+                'Cloudflare namespace identity mismatch.'
             );
         }
 
@@ -119,6 +117,7 @@ final class CloudflareKvService
         //--------------------------------------------------
 
         $this->apiToken = $apiToken;
+        $this->environment = $environment;
 
         $this->baseUrl =
             self::API_BASE_URL .
@@ -319,8 +318,15 @@ final class CloudflareKvService
     ): array {
 
         //--------------------------------------------------
-        // Initialize HTTPS request
+        // Keep the instantiated service bound to its original runtime.
         //--------------------------------------------------
+
+        if (getenv('APP_ENV') !== $this->environment ||
+            ($this->environment === 'test' && !ApiKeyRuntime::testSyncAllowedFromEnv()) ||
+            getenv('CLOUDFLARE_ACCOUNT_ID') !== ApiKeyRuntime::ACCOUNT_ID ||
+            getenv('CLOUDFLARE_KV_NAMESPACE_ID') !== ApiKeyRuntime::namespaceId($this->environment)) {
+            throw new RuntimeException('Cloudflare runtime scope changed.');
+        }
 
         $ch = curl_init(
             $this->baseUrl . rawurlencode($key)

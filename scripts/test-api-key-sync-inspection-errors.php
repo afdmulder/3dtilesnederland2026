@@ -25,7 +25,7 @@ $dir=sys_get_temp_dir().'/sync-execution-'.bin2hex(random_bytes(12));
 if (!mkdir($dir,0700)) { throw new RuntimeException('Cannot create test directory.'); }
 try {
     $lib=__DIR__.'/../lib/';
-    foreach (['ApiKeySyncService.php','SubscriptionService.php','OriginValidator.php'] as $file) {
+    foreach (['ApiKeySyncService.php','ApiKeyRuntime.php','SubscriptionService.php','OriginValidator.php'] as $file) {
         if (!copy($lib.$file,$dir.'/'.$file)) { throw new RuntimeException('Cannot copy test source.'); }
     }
     $stub= <<<'STUB'

@@ -56,13 +56,13 @@ foreach ($configuration as $name => $value) {
 try {
     echo "\n=== Configuration validation ===\n\n";
     $cases = [
-        ['APP_ENV', false, 'Cloudflare KV service is restricted to LOCAL.'],
-        ['APP_ENV', '', 'Cloudflare KV service is restricted to LOCAL.'],
-        ['APP_ENV', 'test', 'Cloudflare KV service is restricted to LOCAL.'],
-        ['APP_ENV', 'prod', 'Cloudflare KV service is restricted to LOCAL.'],
-        ['APP_ENV', 'LOCAL', 'Cloudflare KV service is restricted to LOCAL.'],
+        ['APP_ENV', false, 'Cloudflare KV service requires an authorized environment.'],
+        ['APP_ENV', '', 'Cloudflare KV service requires an authorized environment.'],
+        ['APP_ENV', 'test', 'Cloudflare KV service requires an authorized environment.'],
+        ['APP_ENV', 'prod', 'Cloudflare KV service requires an authorized environment.'],
+        ['APP_ENV', 'LOCAL', 'Cloudflare KV service requires an authorized environment.'],
     ];
-    foreach (['CLOUDFLARE_ACCOUNT_ID' => 'Cloudflare account identity mismatch.', 'CLOUDFLARE_KV_NAMESPACE_ID' => 'Cloudflare TEST namespace identity mismatch.'] as $name => $message) {
+    foreach (['CLOUDFLARE_ACCOUNT_ID' => 'Cloudflare account identity mismatch.', 'CLOUDFLARE_KV_NAMESPACE_ID' => 'Cloudflare namespace identity mismatch.'] as $name => $message) {
         foreach ([false, '', str_repeat('0', 32), strtoupper($configuration[$name])] as $value) {
             $cases[] = [$name, $value, $message];
         }

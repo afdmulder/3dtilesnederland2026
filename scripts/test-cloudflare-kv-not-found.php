@@ -15,6 +15,13 @@ if ($source === false) {
     throw new RuntimeException('Unable to read service source.');
 }
 
+// The isolated source is loaded from a temporary directory.
+require_once __DIR__ . '/../lib/ApiKeyRuntime.php';
+$source = str_replace("require_once __DIR__ . '/ApiKeyRuntime.php';", '', $source, $runtimeIncludes);
+if ($runtimeIncludes !== 1) {
+    throw new RuntimeException('Unexpected runtime include.');
+}
+
 $pattern = '/private function request\(\s*string \$method,\s*string \$key,\s*\?string \$body = null\s*\): array \{/';
 $replacement = <<<'CODE'
 private function request(

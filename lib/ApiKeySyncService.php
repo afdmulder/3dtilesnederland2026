@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/SubscriptionService.php';
 require_once __DIR__ . '/OriginValidator.php';
+require_once __DIR__ . '/ApiKeyRuntime.php';
 require_once __DIR__ . '/CloudflareKvService.php';
 
 final class ApiKeySyncService
@@ -13,10 +14,6 @@ final class ApiKeySyncService
     //--------------------------------------------------
     // Synchronization process lock
     //--------------------------------------------------
-
-    private const SYNC_LOCK_NAME =
-        '3dtilesnederland:local:api-key-sync';
-
 
     //--------------------------------------------------
     // Build effective API key configuration
@@ -276,7 +273,7 @@ final class ApiKeySyncService
         ");
 
         $statement->execute([
-            self::SYNC_LOCK_NAME
+            ApiKeyRuntime::lockName(getenv('APP_ENV'))
         ]);
 
         $result = $statement->fetchColumn();
@@ -313,7 +310,7 @@ final class ApiKeySyncService
         ");
 
         $statement->execute([
-            self::SYNC_LOCK_NAME
+            ApiKeyRuntime::lockName(getenv('APP_ENV'))
         ]);
 
         $result = $statement->fetchColumn();
@@ -346,7 +343,7 @@ final class ApiKeySyncService
         ");
 
         $statement->execute([
-            self::SYNC_LOCK_NAME
+            ApiKeyRuntime::lockName(getenv('APP_ENV'))
         ]);
 
         $result = $statement->fetchColumn();
@@ -1958,10 +1955,7 @@ final class ApiKeySyncService
         PDO $pdo
     ): void {
 
-        if (
-            PHP_SAPI !== 'cli'
-            || getenv('APP_ENV') !== 'local'
-        ) {
+        if (!ApiKeyRuntime::syncAllowed()) {
             throw new LogicException(
                 'Invalid synchronization environment.'
             );
@@ -1976,8 +1970,7 @@ final class ApiKeySyncService
             ->fetchColumn();
 
         if (
-            $database !==
-            'u310942610_3dtiles_local'
+            $database !== ApiKeyRuntime::database(getenv('APP_ENV'))
         ) {
             throw new LogicException(
                 'Invalid synchronization database.'

@@ -156,7 +156,7 @@ def private_files(root):
     # Only the application source. No .env, vendor, tests or deployment credentials.
     names = checked_files(root, {'api': {'.php'}, 'config': {'.php'}, 'lib': {'.php'},
                                  'database/migrations': {'.sql'}, 'database/seeds': {'.sql'}})
-    for name in ('composer.json', 'composer.lock', 'scripts/migrate.php', 'scripts/seed.php', 'scripts/lib/sql-parser.php', 'scripts/check-test-billing-connection.php', 'scripts/process-test-billing-notifications.php'):
+    for name in ('composer.json', 'composer.lock', 'scripts/migrate.php', 'scripts/seed.php', 'scripts/lib/sql-parser.php', 'scripts/check-test-billing-connection.php', 'scripts/process-test-billing-notifications.php', 'scripts/sync-api-keys.php', 'scripts/sync-test-api-keys.php'):
         path = root / name
         if not path.is_file() or path.is_symlink():
             raise ValueError(f'Missing or unsafe file: {name}')
@@ -199,7 +199,7 @@ def stage(root, output, allowed_ips):
             (pub / 'api/billing' / (endpoint + '.php')).write_text(wrapper(endpoint, allowed_ips, 'billing'))
         (pub / 'api/billing' / (CALLBACK_ENDPOINT + '.php')).write_text(callback_wrapper())
         (parent / 'manifest.json').write_text(json.dumps({
-            'stage': 'test-accounts-3-billing-callback', 'host': HOST, 'private_target': PRIVATE + '/app',
+            'stage': 'test-accounts-4-key-sync-private', 'host': HOST, 'private_target': PRIVATE + '/app',
             'access_policy': 'explicit-ip-allowlist-with-signed-callback',
             'callback_policy': 'exact-POST-HMAC', 'allowed_ip_count': len(allowed_ips),
             'public_target': '/home/u310942610/domains/3dtilesnederland.nl/public_html/test',
