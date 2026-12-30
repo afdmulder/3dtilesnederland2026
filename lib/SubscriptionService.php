@@ -196,7 +196,7 @@ final class SubscriptionService
             || !$subscription['period_valid']
             || !in_array(
                 $subscription['subscription_status'],
-                ['active', 'trialing'],
+                ['active', 'trialing', 'past_due'],
                 true
             )
         ) {

@@ -104,7 +104,9 @@ try {
     run($pdo,"UPDATE users SET status='suspended' WHERE id=?",[$u]); active($pdo,$k,'Organization independent of owner suspension');
     run($pdo,"UPDATE accounts SET account_type='personal' WHERE id=?",[$a]);
     run($pdo,"UPDATE users SET status='active',email_verified_at=UTC_TIMESTAMP() WHERE id=?",[$u]);
-    foreach (['free','incomplete','past_due','unpaid','paused','cancelled'] as $status) { run($pdo,'UPDATE account_subscriptions SET status=? WHERE account_id=?',[$status,$a]); denied($pdo,$k,'Subscription '.$status); }
+    foreach (['free','incomplete','unpaid','paused','cancelled'] as $status) { run($pdo,'UPDATE account_subscriptions SET status=? WHERE account_id=?',[$status,$a]); denied($pdo,$k,'Subscription '.$status); }
+    run($pdo,"UPDATE account_subscriptions SET status='past_due' WHERE account_id=?",[$a]);
+    active($pdo,$k,'Past due subscription retains access');
     run($pdo,"UPDATE account_subscriptions SET status='trialing' WHERE account_id=?",[$a]); active($pdo,$k,'Trialing subscription');
     run($pdo,"UPDATE account_subscriptions SET status='active',cancel_at_period_end=1 WHERE account_id=?",[$a]); active($pdo,$k,'Cancellation at period end retains access');
     run($pdo,'UPDATE account_subscriptions SET current_period_start=?,current_period_end=? WHERE account_id=?',[$past,$past,$a]); denied($pdo,$k,'Expired subscription');

@@ -12,7 +12,7 @@ final class BillingAccountView
             && in_array($status, ['free','cancelled'], true);
         $access = $plan === 'DATA' && $subscription['account_status'] === 'active'
             && $subscription['plan_active'] && $subscription['api_access_enabled']
-            && $subscription['period_valid'] && in_array($status, ['active','trialing'], true);
+            && $subscription['period_valid'] && in_array($status, ['active','trialing','past_due'], true);
         return [
             'plan'=>$plan,
             'status'=>$status,

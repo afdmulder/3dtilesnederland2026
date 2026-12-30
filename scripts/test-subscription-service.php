@@ -501,7 +501,6 @@ try {
     foreach ([
         'free',
         'incomplete',
-        'past_due',
         'unpaid',
         'paused',
         'cancelled',
@@ -536,6 +535,21 @@ try {
             $pdo, $accountId, true
         )['subscription_status'] === 'trialing',
         'Trialing subscription accepted'
+    );
+
+    execute(
+        $pdo,
+        "UPDATE account_subscriptions
+         SET status = 'past_due'
+         WHERE account_id = ?",
+        [$accountId]
+    );
+
+    check(
+        SubscriptionService::requireApiAccess(
+            $pdo, $accountId, true
+        )['subscription_status'] === 'past_due',
+        'Past due subscription accepted'
     );
 
     //--------------------------------------------------

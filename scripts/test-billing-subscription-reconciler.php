@@ -87,7 +87,9 @@ try {
     check('Scheduled cancellation retains active access',$refresh([$scheduled])['queued']===3 && $effective($keyIds[0])['active']===true);
     check('Earlier scheduled date caps key expiry',$effective($keyIds[0])['expires_at']===gmdate('Y-m-d\TH:i:s\Z',$end));
     $pastDue=array_replace($renew,['status'=>'past_due']);
-    check('Past due denies access',$refresh([$pastDue])['queued']===3 && $effective($keyIds[0])['active']===false);
+    check('Past due retains access',$refresh([$pastDue])['queued']===3 && $effective($keyIds[0])['active']===true);
+    $unpaid=array_replace($renew,['status'=>'unpaid']);
+    check('Unpaid revokes access',$refresh([$unpaid])['queued']===3 && $effective($keyIds[0])['active']===false);
     check('Payment recovery restores only eligible key',$refresh([$renew])['queued']===3 && $effective($keyIds[0])['active']===true && $effective($keyIds[2])['active']===false);
     $before=[$row(),$keys(),$jobs()];
     check('Network failure propagated',rejects(fn()=>BillingSubscriptionReconciler::refresh($pdo,$uuid,static function(){throw new RuntimeException('Simulated network failure');}),RuntimeException::class));
